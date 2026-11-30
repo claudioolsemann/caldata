@@ -2788,6 +2788,11 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
             try { alert('⚠ O banco recusou esta entrevista: o telefone ' + (params.telefone || '') + ' já tem entrevista completa nesta pesquisa.\nEla não foi contada.'); } catch (e) {}
             return { ok:true, data: { id: null, descartado: true, motivo: 'telefone_ja_entrevistado' } };
           }
+          if (/CALLDATA_TELEFONE_INVALIDO/.test(error.message || '')) {
+            console.warn('[gravação] telefone inválido recusado pelo banco', params);
+            try { alert('⚠ O banco recusou este registro: o telefone ' + (params.telefone || '') + ' não é válido (' + (window._telMotivo ? window._telMotivo(params.telefone) : '') + ').'); } catch (e) {}
+            return { ok:true, data: { id: null, descartado: true, motivo: 'telefone_invalido' } };
+          }
           if (/CALLDATA_SEM_TELEFONE/.test(error.message || '')) { console.warn('[fila] descartado: ligação sem telefone', params); return { ok:true, data: { id: null, descartado: true } }; }
           // MIG 3: o banco recusou a válida porque a célula (ou a meta geral) encheu antes.
           // Regrava a mesma entrevista como 5 – COTA ENCERRADA, com todas as respostas e a marca excedeu_cota.
@@ -4200,7 +4205,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'multipla-v32-2026-11-30'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'basecampo-v33-2026-11-30'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -4261,6 +4266,20 @@ function nomeQ(q) {
   return q ? (q.codigo ? '['+q.codigo+'] '+q.nome : q.nome) : '';
 }
 
+// v33 — telefone válido (Anatel): DDD 11–99 sem zero + celular 11 dígitos com 9 na 3ª posição, ou fixo 10 dígitos começando de 2 a 5.
+// Mesma regra da função calldata_telefone_valido no banco (MIG 6).
+function _telValido(t) { return /^[1-9][1-9](9\d{8}|[2-5]\d{7})$/.test(String(t == null ? '' : t).replace(/\D/g, '')); }
+function _telMotivo(t) {
+  const d = String(t == null ? '' : t).replace(/\D/g, '');
+  if (!d) return 'Sem dígitos';
+  if (d.length > 11) return `Dígito a mais (tem ${d.length}; celular = 11, fixo = 10)`;
+  if (d.length < 10) return `Dígito a menos (tem ${d.length}; celular = 11, fixo = 10)`;
+  if (!/^[1-9][1-9]/.test(d)) return 'DDD inválido';
+  if (d.length === 11 && d[2] !== '9') return 'Celular com 11 dígitos precisa ter 9 depois do DDD';
+  if (d.length === 10 && !/[2-5]/.test(d[2])) return 'Celular sem o 9 (10 dígitos começando com ' + d[2] + ')';
+  return '';
+}
+window._telValido = _telValido; window._telMotivo = _telMotivo;
 const STATUS_LIST = [
   {c:2, txt:'Recusou responder',       bad:true },
   {c:3, txt:'Telefone comercial',      bad:true },
@@ -12923,7 +12942,7 @@ function processarLinhasTel(linhas, nomeArq, tipoEsperado) {
     const bairroLinha = idxBair>=0 ? (cols[idxBair]||'') : '';
     const nomeLinha = idxNome>=0 ? (cols[idxNome]||'') : '';
 
-    if (rawTel.length === tamanhoEsperado) {
+    if (rawTel.length === tamanhoEsperado && _telValido(rawTel)) {
       validos.push({
         tel:    rawTel,
         tipo:   tipoEsperado,
@@ -12933,7 +12952,9 @@ function processarLinhasTel(linhas, nomeArq, tipoEsperado) {
         usado:  false, usadoPorOp: null, usadoDh: null,
       });
     } else {
-      const motivo = rawTel.length === 0
+      const motivo = (rawTel.length === tamanhoEsperado && !_telValido(rawTel))
+        ? _telMotivo(rawTel)
+        : rawTel.length === 0
         ? `Sem dígitos (valor: "${rawTelOrig.slice(0,30)}")`
         : rawTel.length < tamanhoEsperado
           ? `Menos de ${tamanhoEsperado} dígitos (tem ${rawTel.length})`
@@ -16695,7 +16716,7 @@ function importarBasePonderacao(input, qid) {
     linhas.slice(startLine).forEach(linha => {
       const cols = linha.split(sep).map(c => c.replace(/['"]/g,'').trim());
       const raw  = (cols[idxTel]||'').replace(/\D/g,'');
-      if (raw.length === 11 || raw.length === 10) {
+      if (_telValido(raw)) {
         tels.push({ tel: raw, tipo: raw.length===11?'celular':'fixo', tipo_uso:'ponderacao', usado:false });
       }
     });
@@ -17583,6 +17604,7 @@ function pgExportar() {
         <button class="btn btn-sm" style="color:#60a8e8;border-color:#60a8e8" onclick="expBasesTelCSV()">Baixar Bases de Telefones</button>
         <button class="btn btn-sm" style="color:#EF9F27;border-color:#EF9F27" onclick="simularTelefonesEntrevistas()" title="Gera telefone celular aleatório para entrevistas que não têm telefone registrado">📱 Simular telefones</button>
         <button class="btn btn-sm" style="color:#2dc98e;border-color:#2dc98e" onclick="expFormatoOriginal()">📋 Exportar formato original (Col1…ColN)</button>
+        <button class="btn btn-sm" style="color:#f0b840;border-color:#f0b840" onclick="expBaseCampoKAS()" title="Planilha1 (códigos) · Planilha2 (cabeçalhos) · Planilha3 (base com P_código, uma coluna por alternativa nas múltiplas e FATOR)">🗂 Base de campo (modelo KAS)</button>
       </div>
       <div style="font-size:11px;color:#8b95aa;margin-top:8px">
         💡 O CSV inclui colunas <code style="background:#2e3850;padding:1px 5px;border-radius:4px">tipo_registro</code> (<strong style="color:#2dc98e">entrevista</strong> ou <strong style="color:#f0b840">ponderacao</strong>) e <code style="background:#2e3850;padding:1px 5px;border-radius:4px">telefone</code>.
@@ -18019,6 +18041,115 @@ function expFormatoOriginal() {
     document.head.appendChild(s);
   }
 }
+
+
+// ═══════════════════════════════════════════════════════════════
+//  v33 — BASE DE CAMPO (MODELO KAS)
+//  Planilha1: livro de códigos (ColN - pergunta / "        k - alternativa")
+//  Planilha2: lista de cabeçalhos
+//  Planilha3: linha 1 = P_<código da pergunta>, linha 2 = cabeçalhos,
+//             Col1 = STATUS DAS LIGAÇÕES, depois as perguntas na ordem;
+//             múltipla = uma coluna por alternativa (texto se marcou, vazio se não);
+//             última coluna FATOR (= 1: o peso já está nos registros de ponderação).
+//  Pergunta de primeiro nome não vai (igual ao modelo / LGPD).
+// ═══════════════════════════════════════════════════════════════
+function _bcNorm(s) { return String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim().replace(/[\s,.;:?*]+$/, ''); }
+function _bcEhNome(p) { return /PRIMEIRO NOME|QUAL (É )?O SEU NOME|SEU NOME\?/i.test(String(p.txt || '')); }
+function expBaseCampoKAS() {
+  const qid = document.getElementById('exp-q')?.value;
+  if (!qid) { alert('Escolha a pesquisa no campo "Pesquisa" antes de exportar a base de campo.'); return; }
+  const q = DB.pesquisas.find(x => x.id == qid);
+  if (!q) { alert('Pesquisa não encontrada.'); return; }
+  const qidBanco = q.banco_id ? parseInt(q.banco_id) : parseInt(qid);
+  let regs = getExpRegs().filter(r => r.pesquisa_id == qid || r.pesquisa_id == qidBanco);
+  if (!regs.length) { alert('Sem registros para esta pesquisa com o filtro "Registros" escolhido.'); return; }
+
+  // Código da pergunta STATUS DAS LIGAÇÕES (não é pergunta no sistema; vem do Word)
+  const _lsKey = 'call_status_cod_' + qidBanco;
+  let codStatus = q.status_var_cod || '';
+  if (!codStatus) { try { codStatus = localStorage.getItem(_lsKey) || ''; } catch(e) {} }
+  if (!codStatus) {
+    const r = prompt('Código da pergunta "STATUS DAS LIGAÇÕES" no Word desta pesquisa (ex.: 68288).\nVai na linha 1 como P_<código>. Deixe vazio se não tiver.', '');
+    if (r === null) return;
+    codStatus = String(r).replace(/\D/g, '');
+    if (codStatus) { try { localStorage.setItem(_lsKey, codStatus); } catch(e) {} }
+  }
+
+  const perguntas = (q.perguntas || []).slice().sort((a, b) => (a.num || 0) - (b.num || 0)).filter(p => !_bcEhNome(p));
+  const SP = '        ';
+  const plan1 = [], plan2 = [];
+  const row1 = ['', ''], row2 = ['SEQUÊNCIA', 'TELEFONE'];
+  const cols = []; // {tipo:'status'} | {tipo:'unica',p,chave} | {tipo:'alt',p,chave,alt} | {tipo:'outros',p,chave,n}
+  const valResp = (reg, p) => { const ch = p.var_cod ? String(p.var_cod) : String(p.id); return (reg.respostas || {})[ch] ?? (reg.respostas || {})[p.id] ?? ''; };
+
+  // Col1 — STATUS
+  const txtStatus = q.status_txt_word || 'STATUS DAS LIGAÇÕES:';
+  plan1.push(['Col1 - ' + txtStatus]);
+  (q.status_opts || []).forEach((o, i) => plan1.push([`${SP}${i + 1} - ${o}`]));
+  plan2.push(['Col1 - ' + txtStatus]); row2.push('Col1 - ' + txtStatus); row1.push(codStatus ? 'P_' + codStatus : ''); cols.push({ tipo: 'status' });
+
+  // Respostas de múltipla que não batem com nenhuma alternativa: nunca descartar
+  const foraPorPerg = {};
+  let n = 1;
+  perguntas.forEach(p => {
+    n++;
+    const cod = p.var_cod ? 'P_' + p.var_cod : '';
+    const opts = (p.opts || []).map(o => String(o));
+    plan1.push([`Col${n} - ${p.txt || ''}`]);
+    opts.forEach((o, i) => plan1.push([`${SP}${i + 1} - ${o}`]));
+    if (p.tipo === 'multipla' && opts.length) {
+      const normOpts = opts.map(_bcNorm);
+      opts.forEach((o, i) => {
+        const h = `${SP}Col${n}_${i + 1} - ` + (i === 0 ? `${p.txt || ''} ${o}` : o);
+        plan2.push([h]); row2.push(h); row1.push(cod); cols.push({ tipo: 'alt', p, alt: o, altN: normOpts[i] });
+      });
+      // conta respostas fora da lista
+      let maxFora = 0;
+      regs.forEach(reg => { const fora = _expListaResp(valResp(reg, p)).filter(x => !normOpts.includes(_bcNorm(x))); if (fora.length) { foraPorPerg[p.var_cod || p.id] = (foraPorPerg[p.var_cod || p.id] || 0) + fora.length; maxFora = Math.max(maxFora, fora.length); } });
+      for (let k = 1; k <= maxFora; k++) { const h = `${SP}Col${n}_OUTRA${k} - resposta fora da lista do Word`; plan2.push([h]); row2.push(h); row1.push(cod); cols.push({ tipo: 'outros', p, k, normOpts }); }
+    } else {
+      const h = `Col${n} - ${p.txt || ''}`;
+      plan2.push([h]); row2.push(h); row1.push(cod); cols.push({ tipo: 'unica', p });
+    }
+  });
+  row2.push('FATOR'); row1.push('');
+
+  function gerarSeqId(idx, total) { const base = 1000 + Math.floor(idx * (9000 / Math.max(total, 1))); const salto = ((idx * 37 + 13) % 89) + 1; return base + salto; }
+  const rows = regs.map((reg, idx) => {
+    const row = [gerarSeqId(idx, regs.length), reg.telefone || ''];
+    cols.forEach(c => {
+      if (c.tipo === 'status') { row.push(reg.status === 1 ? 'ENTREVISTA BEM SUCEDIDA' : (reg.status_txt || '')); return; }
+      const v = valResp(reg, c.p);
+      if (c.tipo === 'unica') { row.push(Array.isArray(v) ? v.join(' | ') : String(v)); return; }
+      const lista = _expListaResp(v);
+      if (c.tipo === 'alt') { row.push(lista.some(x => _bcNorm(x) === c.altN) ? c.alt : ''); return; }
+      const fora = lista.filter(x => !c.normOpts.includes(_bcNorm(x)));
+      row.push(fora[c.k - 1] || '');
+    });
+    row.push(1);
+    return row;
+  });
+
+  const doExport = () => {
+    const wb = XLSX.utils.book_new();
+    const ws1 = XLSX.utils.aoa_to_sheet(plan1); ws1['!cols'] = [{ wch: 90 }];
+    const ws2 = XLSX.utils.aoa_to_sheet(plan2); ws2['!cols'] = [{ wch: 90 }];
+    const ws3 = XLSX.utils.aoa_to_sheet([row1, row2, ...rows]);
+    ws3['!cols'] = row2.map((h, i) => ({ wch: i < 2 ? 14 : 18 }));
+    XLSX.utils.book_append_sheet(wb, ws1, 'Planilha1');
+    XLSX.utils.book_append_sheet(wb, ws2, 'Planilha2');
+    XLSX.utils.book_append_sheet(wb, ws3, 'Planilha3');
+    const tipoSel = document.getElementById('exp-tipo')?.value || 'validas';
+    const nome = `${(q.nome || 'pesquisa').replace(/\s+/g, '_')}_BASE_CAMPO_${tipoSel}_${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}`;
+    XLSX.writeFile(wb, `${nome}.xlsx`);
+    const fora = Object.entries(foraPorPerg);
+    if (fora.length) alert('⚠ Base gerada, mas há respostas de múltipla que não batem com as alternativas do Word.\nElas NÃO foram descartadas: estão nas colunas "_OUTRA".\n\n' + fora.map(([k, v]) => `Pergunta ${k}: ${v} resposta(s)`).join('\n'));
+    toast(`✓ Base de campo: ${regs.length} registros · ${row2.length} colunas`);
+  };
+  if (window.XLSX) doExport();
+  else { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = doExport; document.head.appendChild(s); }
+}
+window.expBaseCampoKAS = expBaseCampoKAS;
 
 // ═══════════════════════════════════════════════════════════════
 //  ITEM 4 — EDIÇÃO MANUAL DE REGISTROS PONDERADOS
@@ -19498,7 +19629,7 @@ function usarTelManual() {
   if (window._telAtual) { toast('⚠ Registre o status do número atual antes de usar outro'); return; }
   const input = document.getElementById('op-tel-manual');
   const tel = (input?.value||'').replace(/\D/g,'');
-  if (tel.length < 10 || tel.length > 11) { toast('Digite um número válido com DDD (10 ou 11 dígitos)'); return; }
+  { const _m = _telMotivo(tel); if (_m) { toast('⚠ Número recusado: ' + _m); return; } }
 
   // Se operador tem localidade ativa, número manual é permitido (operador pode ter
   // recebido o número por outro canal). Apenas registra que veio como manual.
@@ -19522,6 +19653,17 @@ function usarTelManual() {
   setTimeout(()=>{ const s=document.getElementById('op-base-sel'); if(s) s.value=''; }, 50);
 }
 
+// v33 — número inválido que já estava numa base antiga: é descartado (já saiu da base no sorteio) e sorteia outro.
+function _pularTelInvalido(tel) {
+  window._telPulados = (window._telPulados || 0) + 1;
+  if (window._telPulados <= 20) {
+    toast('⚠ Número inválido na base (' + (tel || '') + ': ' + _telMotivo(tel) + ') — pulado, sorteando outro');
+    setTimeout(() => sortearTelefone(), 400);
+  } else {
+    window._telPulados = 0;
+    toast('⚠ Muitos números inválidos seguidos nesta base — avise o supervisor');
+  }
+}
 async function sortearTelefone() {
   if (!_opAutorizado()) return;
   if (window._telAtual) { toast('⚠ Registre o status do número atual antes de sortear outro'); return; }
@@ -19567,6 +19709,8 @@ async function sortearTelefone() {
     }
 
     const tel = r.data;
+    if (!_telValido(tel.tel)) { _pularTelInvalido(tel.tel); return; }
+    window._telPulados = 0;
     window._telAtual = {
       telefone: {
         tel: tel.tel,
@@ -19637,6 +19781,8 @@ async function sortearTelefone() {
       }
 
       const tel = r.data;
+      if (!_telValido(tel.tel)) { _pularTelInvalido(tel.tel); return; }
+      window._telPulados = 0;
       // Normaliza pro formato esperado pelo resto do app
       window._telAtual = {
         telefone: {
@@ -19677,6 +19823,11 @@ async function sortearTelefone() {
     toast(`⚠ Sem ${labelTipo} disponíveis nesta base!`);
     return;
   }
+  if (!_telValido(resultado.telefone && resultado.telefone.tel)) {
+    if (resultado.base?.id != null && resultado.idxGlobal != null) marcarTelUsado(resultado.base.id, resultado.idxGlobal);
+    _pularTelInvalido(resultado.telefone && resultado.telefone.tel); return;
+  }
+  window._telPulados = 0;
   // Marca como _fonte: 'local' pra marcarUsadoEAvancar saber qual caminho seguir
   resultado._fonte = 'local';
   if (resultado.base) resultado.base.__fonte = 'local';
@@ -21113,6 +21264,7 @@ function parseQuestionario(texto, nomeArquivo) {
     }
   }
   if (atual) blocos.push(atual);
+  const _blocoStatus = blocos.find(b => b.ignorar && /^STATUS DAS LIGA/i.test(b.txt || ''));
   for (let _bi = blocos.length - 1; _bi >= 0; _bi--) if (blocos[_bi].ignorar) blocos.splice(_bi, 1);
 
   // Converte blocos em estrutura final do questionário (com tipo, demoCampo etc.)
@@ -21198,7 +21350,8 @@ function parseQuestionario(texto, nomeArquivo) {
     };
   });
 
-  return { id: null, nome, cidade, meta: 0, ativa: true, abordagem, encerramento, perguntas };
+  return { id: null, nome, cidade, meta: 0, ativa: true, abordagem, encerramento, perguntas,
+    status_var_cod: (_blocoStatus && _blocoStatus.var_cod) || '', status_txt_word: (_blocoStatus && _blocoStatus.txt) || '', status_opts: (_blocoStatus && _blocoStatus.opts) || [] };
 }
 
 async function confirmarImport() {
