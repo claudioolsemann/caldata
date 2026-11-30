@@ -4200,7 +4200,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'recolher-v30-2026-11-27'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'multipla-v31-2026-11-30'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -18185,7 +18185,15 @@ function expCSV() {
 
   // Chave de resposta: var_cod se existir, senão String(id) — mesmo padrão do B3-retro
   const _pChave = p => p.var_cod || String(p.id);
-  const hdr = ['id','dh','operador','pesquisa','tipo_registro','telefone','tipo_telefone','status','status_txt','sexo','faixa_etaria','escolaridade','regiao','celular','duracao_seg',...up.map(_pChave)];
+  // v31: pergunta de múltipla escolha sai com UMA RESPOSTA POR COLUNA (chave_1, chave_2…),
+  // na ordem em que foram marcadas, até o maior número de respostas dado por alguém.
+  const _lista = v => Array.isArray(v) ? v.filter(x => x != null && String(x).trim() !== '')
+                    : (v == null || String(v).trim() === '' ? [] : String(v).split('|').map(x => x.trim()).filter(Boolean));
+  const _nCols = {};
+  up.forEach(p => { if (p.tipo === 'multipla') { const k = _pChave(p);
+    _nCols[k] = Math.max(1, ...regs.map(r => _lista((r.respostas || {})[k]).length)); } });
+  const _hdrPerg = up.flatMap(p => { const k = _pChave(p); return _nCols[k] ? Array.from({ length: _nCols[k] }, (_, i) => k + '_' + (i + 1)) : [k]; });
+  const hdr = ['id','dh','operador','pesquisa','tipo_registro','telefone','tipo_telefone','status','status_txt','sexo','faixa_etaria','escolaridade','regiao','celular','duracao_seg',..._hdrPerg];
   const rows = regs.map(r => {
     const tipoReg = r.origem === 'ponderacao' ? 'ponderacao' : 'entrevista';
     // Tenta encontrar telefone associado ao registro
@@ -18204,7 +18212,9 @@ function expCSV() {
       r.status, r.status_txt||'',
       r.sexo||'', r.faixa_etaria||'', r.escolaridade||'', r.regiao||'',
       r.celular?1:0, r.duracao_seg||0,
-      ...up.map(p=>{const chave=_pChave(p);const v=(r.respostas||{})[chave];return Array.isArray(v)?v.join('|'):(v!=null?v:'');})
+      ...up.flatMap(p=>{const chave=_pChave(p);const v=(r.respostas||{})[chave];
+        if (_nCols[chave]) { const l=_lista(v); return Array.from({length:_nCols[chave]},(_,i)=>l[i]!=null?l[i]:''); }
+        return [Array.isArray(v)?v.join('|'):(v!=null?v:'')];})
     ].map(v=>`"${String(v||'').replace(/"/g,'""')}"`).join(',');
   });
   dl([hdr.join(','),...rows].join('\n'),'call-dados.csv','text/csv');
