@@ -4200,7 +4200,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'multipla-v31-2026-11-30'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'multipla-v32-2026-11-30'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -17851,6 +17851,23 @@ async function relacionarTelefonesPonderados(qid) {
   renderPonderacao();
 }
 
+// v32 — múltipla escolha: uma resposta por coluna em TODAS as exportações no formato original.
+// Quantas colunas cada pergunta múltipla precisa (o maior número de respostas dado por alguém).
+function _expListaResp(v) {
+  return Array.isArray(v) ? v.map(x => String(x == null ? '' : x).trim()).filter(Boolean)
+       : (v == null || String(v).trim() === '' ? [] : String(v).split('|').map(x => x.trim()).filter(Boolean));
+}
+function _expColsMultipla(perguntas, regs) {
+  const n = {};
+  perguntas.forEach(p => {
+    if (p.tipo !== 'multipla') return;
+    const chave = p.var_cod ? String(p.var_cod) : String(p.id);
+    n[p.id] = Math.max(1, ...regs.map(r => _expListaResp((r.respostas || {})[chave] ?? (r.respostas || {})[p.id]).length));
+  });
+  return n;
+}
+window._expColsMultipla = _expColsMultipla;
+
 // ═══════════════════════════════════════════════════════════════
 //  ITEM 3 — EXPORTAR NO FORMATO ORIGINAL (SEQUÊNCIA | TELEFONE | Col1…ColN)
 //  Gera xlsx com mesma estrutura da planilha importada.
@@ -17884,8 +17901,10 @@ function _expFormatoOriginalPond(qid) {
 
   // Cabeçalho igual ao formato original
   const header = ['SEQUÊNCIA', 'TELEFONE'];
+  const _nMult = _expColsMultipla(perguntas, regs);
   perguntas.forEach(p => {
-    header.push(`Col${p.num} - ${(p.txt||'').slice(0,60)}`);
+    if (_nMult[p.id]) { for (let k = 1; k <= _nMult[p.id]; k++) header.push(`Col${p.num}_${k} - ${(p.txt||'').slice(0,60)}`); }
+    else header.push(`Col${p.num} - ${(p.txt||'').slice(0,60)}`);
   });
 
   // Gera IDs de sequência não-óbvios
@@ -17902,7 +17921,8 @@ function _expFormatoOriginalPond(qid) {
     perguntas.forEach(p => {
       const chave = p.var_cod ? String(p.var_cod) : String(p.id);
       const val = (reg.respostas||{})[chave] ?? (reg.respostas||{})[p.id] ?? '';
-      row.push(Array.isArray(val) ? val.join(' | ') : String(val));
+      if (_nMult[p.id]) { const l = _expListaResp(val); for (let k = 0; k < _nMult[p.id]; k++) row.push(l[k] != null ? l[k] : ''); }
+      else row.push(Array.isArray(val) ? val.join(' | ') : String(val));
     });
     return row;
   });
@@ -17959,8 +17979,10 @@ function expFormatoOriginal() {
 
   // Cabeçalho: SEQUÊNCIA | TELEFONE | Col1 - TEXTO | Col2 - TEXTO | ...
   const header = ['SEQUÊNCIA', 'TELEFONE'];
+  const _nMult = _expColsMultipla(perguntas, regs);
   perguntas.forEach(p => {
-    header.push(`Col${p.num} - ${(p.txt||'').slice(0, 60)}`);
+    if (_nMult[p.id]) { for (let k = 1; k <= _nMult[p.id]; k++) header.push(`Col${p.num}_${k} - ${(p.txt||'').slice(0, 60)}`); }
+    else header.push(`Col${p.num} - ${(p.txt||'').slice(0, 60)}`);
   });
 
   // Linhas
@@ -17971,7 +17993,8 @@ function expFormatoOriginal() {
     perguntas.forEach(p => {
       const chave = p.var_cod ? String(p.var_cod) : String(p.id);
       const val = (reg.respostas || {})[chave] ?? (reg.respostas || {})[p.id] ?? '';
-      row.push(Array.isArray(val) ? val.join(' | ') : String(val));
+      if (_nMult[p.id]) { const l = _expListaResp(val); for (let k = 0; k < _nMult[p.id]; k++) row.push(l[k] != null ? l[k] : ''); }
+      else row.push(Array.isArray(val) ? val.join(' | ') : String(val));
     });
     return row;
   });
