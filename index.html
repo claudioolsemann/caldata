@@ -4206,7 +4206,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'importacao-v35-2026-12-02'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'zeros-v36-2026-12-02'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -18232,11 +18232,11 @@ function _czCalc(q, linhas, codLin, modo, colCod, agrupar) {
   const resp = linhas.filter(x => _czRespondeu(x, p));
   const cols = _czColunas(q, modo, colCod, agrupar);
   const bases = cols.map(c => resp.filter(c.t).reduce((s, x) => s + x.w, 0));
-  const lin = cats.map(cat => ({ l: cat.l, v: cols.map((c, j) => { if (!bases[j]) return null; return resp.filter(c.t).filter(x => cat.t(x.r[String(p.var_cod)] || [])).reduce((s, x) => s + x.w, 0) / bases[j]; }) }));
+  const lin = cats.map(cat => ({ l: cat.l, v: cols.map((c, j) => { if (!bases[j]) return 0; /* base 0 → 0% (regra KAS) */ return resp.filter(c.t).filter(x => cat.t(x.r[String(p.var_cod)] || [])).reduce((s, x) => s + x.w, 0) / bases[j]; }) }));
   // resposta que não bate com nenhuma alternativa: não some
   const fora = resp.filter(x => !cats.some(cat => cat.t(x.r[String(p.var_cod)] || [])));
-  if (fora.length) lin.push({ l: 'OUTRAS RESPOSTAS (fora do questionário)', v: cols.map((c, j) => bases[j] ? fora.filter(c.t).reduce((s, x) => s + x.w, 0) / bases[j] : null) });
-  const tot = cols.map((c, j) => bases[j] ? lin.reduce((s, l) => s + (l.v[j] || 0), 0) : null);
+  if (fora.length) lin.push({ l: 'OUTRAS RESPOSTAS (fora do questionário)', v: cols.map((c, j) => bases[j] ? fora.filter(c.t).reduce((s, x) => s + x.w, 0) / bases[j] : 0) });
+  const tot = cols.map((c, j) => bases[j] ? lin.reduce((s, l) => s + (l.v[j] || 0), 0) : 0);
   const titulo = modo === 'perfil' ? 'TABELA DE CRUZAMENTO BÁSICO (PERFIL EM %)' : modo === 'total' ? 'TABELA DE FREQUÊNCIA (%)' : 'TABELA DE CRUZAMENTO ESPECÍFICO (2 QUESTÕES %)';
   const qcol = modo === 'perfil' ? 'PERFIL' : modo === 'regional' ? 'REGIONAIS' : modo === 'pergunta' ? (_czPergs(q).find(z => String(z.var_cod) === String(colCod)) || {}).txt : '';
   return { p, cols, bases, lin, tot, titulo, qcol, multipla: p.tipo === 'multipla' };
