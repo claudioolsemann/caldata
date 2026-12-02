@@ -2796,7 +2796,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
           if (/CALLDATA_SEM_TELEFONE/.test(error.message || '')) { console.warn('[fila] descartado: ligação sem telefone', params); return { ok:true, data: { id: null, descartado: true } }; }
           // MIG 3: o banco recusou a válida porque a célula (ou a meta geral) encheu antes.
           // Regrava a mesma entrevista como 5 – COTA ENCERRADA, com todas as respostas e a marca excedeu_cota.
-          if (/CALLDATA_COTA_CHEIA/.test(error.message || '') && Number(params.status) === 1 && !params._jaConvertido && ((params.outras_dimensoes || {}).origem !== 'ponderacao')) {
+          if (/CALLDATA_COTA_CHEIA/.test(error.message || '') && Number(params.status) === 1 && !params._jaConvertido && !['ponderacao','importacao'].includes((params.outras_dimensoes || {}).origem)) {
             const od = Object.assign({}, params.outras_dimensoes || {}, {
               excedeu_cota: true,
               motivo_cota: String(error.message).replace(/^.*CALLDATA_COTA_CHEIA:\s*/, '').slice(0, 200),
@@ -3954,6 +3954,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
       <div class="sn-lbl">DADOS</div>
       <button class="sn-btn"   id="sn-resultados"   onclick="nav('resultados')">📊 Resultados</button>
       <button class="sn-btn"   id="sn-relatorio"    onclick="nav('relatorio')">📄 Relatório</button>
+      <button class="sn-btn"   id="sn-cruzamentos"  onclick="nav('cruzamentos')">🔀 Cruzamentos</button>
       <button class="sn-btn" id="sn-abertas" onclick="nav('abertas')">🗂 Respostas Abertas</button>
       <button class="sn-btn"   id="sn-ponderacao"   onclick="nav('ponderacao')">⚖ Ponderação</button>
       <button class="sn-btn"   id="sn-exportar"     onclick="nav('exportar')">💾 Exportar</button>
@@ -4205,7 +4206,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'basecampo-v33-2026-11-30'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'importacao-v35-2026-12-02'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -4818,7 +4819,7 @@ function nav(tab) {
   DB.registros  = loadDB('registros',  []);
   /* DB.operadores agora vem do Supabase (sincronizado no login). */
   DB.pausas     = loadDB('pausas',     []);
-  const fns = {dash:pgDash, aovivo:pgAoVivo, gestao:pgGestao, pausas:pgPausas, visaogeral:pgVisaoGeral, chat:pgChat, operadores:pgOperadores, agenteia:pgAgenteIA, pesquisas:pgPesquisas, cotas:pgCotas, telefones:pgTelefones, auditoria:pgAuditoria, resultados:pgResultados, relatorio:pgRelatorio, ponderacao:pgPonderacao, exportar:pgExportar, consulta:pgConsultaEntrevista, abertas:pgRespostasAbertas};
+  const fns = {dash:pgDash, aovivo:pgAoVivo, gestao:pgGestao, pausas:pgPausas, visaogeral:pgVisaoGeral, chat:pgChat, operadores:pgOperadores, agenteia:pgAgenteIA, pesquisas:pgPesquisas, cotas:pgCotas, telefones:pgTelefones, auditoria:pgAuditoria, resultados:pgResultados, relatorio:pgRelatorio, cruzamentos:pgCruzamentos, ponderacao:pgPonderacao, exportar:pgExportar, consulta:pgConsultaEntrevista, abertas:pgRespostasAbertas};
   window._tabAtual = tab;
   if (fns[tab]) fns[tab]();
 
@@ -4829,7 +4830,7 @@ function nav(tab) {
   // Abas que precisam: dash, aovivo, visaogeral, resultados, relatorio,
   // ponderacao, exportar, gestao, cotas, auditoria.
   // Nota: 'pausas' não está aqui — usa DB.pausas (hidratado no boot), não DB.registros.
-  const abasComRegistros = ['dash','aovivo','visaogeral','resultados','relatorio','ponderacao','exportar','gestao','cotas','auditoria','pesquisas'];
+  const abasComRegistros = ['dash','aovivo','visaogeral','resultados','relatorio','cruzamentos','ponderacao','exportar','gestao','cotas','auditoria','pesquisas'];
   if (abasComRegistros.includes(tab) && typeof window._hidratarRegistrosDoBanco === 'function') {
     (async () => {
       try {
@@ -15326,6 +15327,20 @@ function renderPonderacao() {
     </div>`).join('') || '<div style="font-size:12px;color:#8b95aa">Nenhuma ponderação aplicada ainda.</div>';
 
   document.getElementById('pond-body').innerHTML = `
+    <!-- v35: IMPORTAR BASE COMPLETA -->
+    <div class="card" style="border:1.5px solid #f0b840">
+      <div class="card-title" style="color:#f0b840">📥 Importar base completa (com códigos das perguntas)</div>
+      <div style="font-size:12px;color:#8b95aa;margin-bottom:10px;line-height:1.5">
+        Para uma base pronta (ex.: <b style="color:#c4cad8">MMT 4</b> = CallData + Sigesp) virar uma pesquisa do sistema.
+        Use numa pesquisa <b style="color:#c4cad8">própria, vazia e inativa</b>. A planilha precisa ter a linha com os códigos das perguntas (58910 ou P_58910) e, na múltipla, uma coluna por alternativa (68430_1, 68430_2…).
+        O sistema confere todas as respostas antes de gravar e não grava nada se houver erro.
+      </div>
+      <label class="btn" style="cursor:pointer;margin:0;border-color:#f0b840;color:#f0b840;font-size:13px;font-weight:700">📥 Selecionar base (.xlsx)
+        <input type="file" accept=".xlsx,.xls" style="display:none" onchange="_impBaseLer(this,'${qid}')"></label>
+      <div id="imp-status" style="font-size:12px;color:#c4cad8;margin-top:8px"></div>
+      <div id="imp-preview" style="margin-top:8px"></div>
+    </div>
+
     <!-- IMPORTAR QUESTIONÁRIO EXTERNO -->
     <div class="card" style="border:1.5px solid #1D9E75">
       <div class="card-title" style="color:#2dc98e">📂 Importar questionário externo</div>
@@ -18042,6 +18057,343 @@ function expFormatoOriginal() {
   }
 }
 
+
+// ═══════════════════════════════════════════════════════════════
+//  v35 — IMPORTAR BASE COMPLETA (ex.: MMT 4 = CallData + Sigesp)
+//  Planilha com a linha de códigos das perguntas (58910… ou P_58910…);
+//  múltipla em colunas código_1, código_2… (uma por alternativa).
+//  Grava cada linha como entrevista completa (status 1) com
+//  outras_dimensoes.origem = 'importacao' (MIG 7: fora das travas de campo).
+//  Confere TUDO antes de gravar; client_uuid fixo por linha → reimportar não duplica.
+// ═══════════════════════════════════════════════════════════════
+const _impN = s => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim().replace(/[\s,.;:?*]+$/, '');
+async function _impBaseLer(input, qid) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  const st = document.getElementById('imp-status'), pv = document.getElementById('imp-preview');
+  st.textContent = '⏳ Lendo ' + file.name + '…'; pv.innerHTML = ''; window._impPendente = null;
+  try {
+    const q = DB.pesquisas.find(x => String(x.id) === String(qid));
+    if (!q || !q.banco_id) throw new Error('a pesquisa precisa estar salva no banco (sem banco_id)');
+    if (!window.XLSX) await new Promise((ok, err) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = err; document.head.appendChild(s); });
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const aba = wb.SheetNames.find(n => /DESCRI/i.test(n)) || wb.SheetNames[0];
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, defval: '', raw: false });
+    const ehCod = v => /^(P_)?\d{4,6}(_\d+)?$/.test(String(v).trim());
+    const iCod = [0, 1, 2].find(i => (aoa[i] || []).filter(ehCod).length >= 5);
+    if (iCod == null) throw new Error('não achei a linha com os códigos das perguntas (58910 ou P_58910) nas 3 primeiras linhas');
+    const cods = aoa[iCod].map(v => String(v).trim().replace(/^P_/, ''));
+    const hdrTxt = i => [0, 1, 2].map(k => String((aoa[k] || [])[i] || '').toUpperCase()).join(' ');
+    const jSeq = cods.findIndex((c, i) => /SEQU/.test(hdrTxt(i))), jTel = cods.findIndex((c, i) => /TELEFONE/.test(hdrTxt(i)));
+    const pergs = (q.perguntas || []).filter(p => p.var_cod);
+    const porCod = {}; pergs.forEach(p => porCod[String(p.var_cod)] = p);
+    const cols = []; const semPerg = new Set();
+    cods.forEach((c, j) => { const m = c.match(/^(\d{4,6})(?:_(\d+))?$/); if (!m) return; const p = porCod[m[1]]; if (!p) { semPerg.add(m[1]); return; } cols.push({ j, p, k: m[2] ? +m[2] : null }); });
+    if (semPerg.size) throw new Error('código(s) da planilha que não existem nesta pesquisa: ' + [...semPerg].join(', ') + '. Confira se escolheu a pesquisa certa.');
+    const linhas = aoa.slice(iCod + 1).filter(r => r.some(v => String(v).trim() !== ''));
+    const erros = [], regs = [], seqs = new Set(); let seqRep = 0;
+    linhas.forEach((r, i) => {
+      const resp = {};
+      cols.forEach(({ j, p, k }) => {
+        const v = String(r[j] ?? '').trim(); if (!v) return;
+        const opt = (p.opts || []).find(o => _impN(o) === _impN(v));
+        if (p.tipo === 'multipla') {
+          if (!opt) { erros.push(`linha ${i + iCod + 2}: "${v}" não é alternativa de ${p.var_cod}`); return; }
+          if (k && _impN(p.opts[k - 1]) !== _impN(v)) erros.push(`linha ${i + iCod + 2}: coluna ${p.var_cod}_${k} tem "${v}", mas a alternativa ${k} é "${p.opts[k - 1] || '—'}"`);
+          (resp[p.var_cod] = resp[p.var_cod] || []).push(opt);
+        } else if ((p.opts || []).length) {
+          if (!opt) { erros.push(`linha ${i + iCod + 2}: "${v}" não é alternativa de ${p.var_cod}`); return; }
+          resp[p.var_cod] = opt;
+        } else resp[p.var_cod] = v;
+      });
+      const seq = jSeq >= 0 ? String(r[jSeq]).trim() : String(i + 1);
+      if (seqs.has(seq)) seqRep++; seqs.add(seq);
+      regs.push({ seq, tel: jTel >= 0 ? String(r[jTel]).replace(/\D/g, '') : '', resp });
+    });
+    if (seqRep) erros.unshift(`${seqRep} SEQUÊNCIA(s) repetida(s) na planilha — cada linha precisa de um número único`);
+    if (!regs.length) throw new Error('a planilha não tem linhas de entrevista');
+    if (erros.length) { st.innerHTML = '⚠ Nada foi importado. Corrija a planilha:'; pv.innerHTML = '<div style="font-size:12px;color:#f08080;max-height:220px;overflow:auto">' + erros.slice(0, 40).map(e => _czEsc(e)).join('<br>') + (erros.length > 40 ? `<br>… e mais ${erros.length - 40}` : '') + '</div>'; return; }
+    // o que já existe no banco nesta pesquisa
+    const ex = await window.registrosSb.listarRegistros({ pesquisa_id: q.banco_id, limit: 20000 });
+    if (!ex.ok) throw new Error('não consegui consultar o banco: ' + ex.error);
+    const existentes = (ex.data || []).filter(r => !r.deletado_em);
+    const naoImp = existentes.filter(r => (r.outras_dimensoes || {}).origem !== 'importacao');
+    if (naoImp.length) throw new Error(`esta pesquisa já tem ${naoImp.length} registro(s) de campo/ponderação. A importação de base só é feita numa pesquisa própria (ex.: "MMT 4"), vazia.`);
+    const lote = 'imp' + q.banco_id;
+    window._impPendente = { q, regs, lote, arquivo: file.name, jaTem: existentes.length };
+    const nPergs = new Set(cols.map(c => c.p.var_cod)).size;
+    st.textContent = '';
+    pv.innerHTML = `<div style="padding:10px 12px;background:#1a2030;border-radius:8px;border-left:3px solid #f0b840;font-size:13px;line-height:1.6">
+      <b>Conferido — nenhuma resposta fora do questionário.</b><br>
+      Arquivo: ${_czEsc(file.name)} · <b>${regs.length}</b> entrevistas · ${nPergs} perguntas · SEQUÊNCIA única em todas<br>
+      Pesquisa de destino: <b>${_czEsc(nomeQ(q))}</b> (banco ${q.banco_id}) ${q.ativa ? '<span style="color:#f08080">⚠ está ATIVA — agentes podem receber; recomendo deixar inativa</span>' : '· inativa ✓'}<br>
+      ${existentes.length ? `Já existem ${existentes.length} registros desta importação no banco: eles <b>não</b> serão gravados de novo (continua de onde parou).<br>` : ''}
+      Cada linha entra como entrevista completa, origem <b>importação</b>, com o seu login como responsável.
+      <div style="margin-top:8px;display:flex;gap:8px"><button class="btn btn-p" onclick="_impBaseGravar()">✓ Importar ${regs.length} entrevistas</button><button class="btn" onclick="window._impPendente=null;document.getElementById('imp-preview').innerHTML='';document.getElementById('imp-status').textContent='Cancelado.'">Cancelar</button></div></div>`;
+  } catch (e) { st.textContent = '⚠ ' + (e.message || e); }
+}
+async function _impBaseGravar() {
+  const P = window._impPendente; if (!P) return; window._impPendente = null;
+  const st = document.getElementById('imp-status'), pv = document.getElementById('imp-preview');
+  const opId = sessao?.id; if (!opId) { st.textContent = '⚠ Sessão expirada: entre de novo.'; return; }
+  pv.innerHTML = `<div style="background:#2e3850;border-radius:6px;height:8px;overflow:hidden"><div id="imp-bar" style="height:100%;background:#f0b840;width:0%"></div></div><div id="imp-pct" style="font-size:11px;color:#8b95aa;margin-top:4px">0 / ${P.regs.length}</div>`;
+  st.textContent = '⏳ Gravando… não feche esta aba.';
+  const sexoK = Object.keys(P.regs[0].resp).length ? null : null;
+  const achar = alvo => (P.q.perguntas || []).find(p => alvo.every(a => (p.opts || []).map(_impN).includes(a)));
+  const pS = achar(['MASCULINO', 'FEMININO']), pI = achar(['16 A 24 ANOS', '55 ANOS OU MAIS']), pE = achar(['ENSINO FUNDAMENTAL', 'ENSINO SUPERIOR']), pR = achar(['MATRIZ', 'CIC']);
+  let novos = 0, jaTinha = 0;
+  for (let i = 0; i < P.regs.length; i++) {
+    const x = P.regs[i];
+    const g = p => p ? (x.resp[p.var_cod] || null) : null;
+    const r = await window.registrosSb.criarRegistro({
+      pesquisa_id: P.q.banco_id, op_id: opId, status: 1, status_txt: 'ENTREVISTA BEM SUCEDIDA', duracao_seg: 0,
+      telefone: x.tel || null, telefone_fonte: 'importacao', sexo: g(pS), faixa_etaria: g(pI), escolaridade: g(pE), regiao: g(pR),
+      outras_dimensoes: { origem: 'importacao', arquivo: P.arquivo, seq_original: x.seq, client_uuid: P.lote + '-' + x.seq },
+      respostas: x.resp });
+    if (r.ok && r.data && r.data.duplicado) jaTinha++;
+    else if (r.ok && r.data && !r.data.descartado) novos++;
+    else {
+      st.innerHTML = `⚠ <b>Parou na linha da SEQUÊNCIA ${_czEsc(x.seq)}</b>: ${_czEsc(r.error || (r.data && r.data.motivo) || 'o banco recusou')}.<br>${novos} gravadas agora, ${jaTinha} já estavam. Rodou a MIG 7? Corrija e importe o mesmo arquivo de novo: o que já entrou não é gravado duas vezes.`;
+      return;
+    }
+    if (i % 10 === 0 || i === P.regs.length - 1) { const b = document.getElementById('imp-bar'), t = document.getElementById('imp-pct'); if (b) b.style.width = Math.round((i + 1) / P.regs.length * 100) + '%'; if (t) t.textContent = `${i + 1} / ${P.regs.length}`; await new Promise(ok => setTimeout(ok, 0)); }
+  }
+  st.innerHTML = `✅ Importação concluída: <b>${novos}</b> gravadas agora${jaTinha ? `, ${jaTinha} já estavam` : ''} — total ${novos + jaTinha} de ${P.regs.length}.`;
+  toast(`✓ ${novos + jaTinha} entrevistas na pesquisa ${nomeQ(P.q)}`);
+  try { if (window._hidratarRegistrosDoBanco) await window._hidratarRegistrosDoBanco('completo'); } catch (e) {}
+}
+window._impBaseLer = _impBaseLer; window._impBaseGravar = _impBaseGravar;
+
+// ═══════════════════════════════════════════════════════════════
+//  v34 — CRUZAMENTOS (Perfil · Regional · Pergunta × Pergunta · Total)
+//  Fonte: entrevistas da pesquisa no banco OU base importada (.xlsx) com os
+//  códigos das perguntas (linha de códigos 58910… ou P_58910…). As perguntas,
+//  alternativas e a ordem vêm do questionário da pesquisa escolhida.
+//  Percentual sobre a base de cada coluna (quem respondeu a pergunta da linha).
+//  Saídas: tabela na tela, Excel e PDF da tabela, e "todas as perguntas" × Perfil/Regional.
+// ═══════════════════════════════════════════════════════════════
+const _CZ = { base: null, nomeBase: '', fator: false };
+const _czEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const _czN = s => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim().replace(/[\s,.;:?*]+$/, '');
+const _CZ_AV = ['ÓTIMO','BOM','REGULAR','RUIM','PÉSSIMO','NÃO SABE','NÃO RESPONDEU'];
+const _CZ_AVG = [['ÓTIMO / BOM',['ÓTIMO','BOM']],['REGULAR',['REGULAR']],['RUIM / PÉSSIMO',['RUIM','PÉSSIMO']],['NÃO SABE / NÃO RESPONDEU',['NÃO SABE','NÃO RESPONDEU']]];
+function _czPesq() { const id = document.getElementById('cz-q')?.value; return (DB.pesquisas || []).find(p => String(p.id) === String(id)); }
+function _czPergs(q) { return (q?.perguntas || []).filter(p => p.var_cod && (p.opts || []).length).slice().sort((a, b) => (a.num || 0) - (b.num || 0)); }
+function _czAchar(pergs, alvo) { const A = alvo.map(_czN); return pergs.find(p => A.every(a => (p.opts || []).map(_czN).includes(a))); }
+function _czEhAval(p) { const o = (p.opts || []).map(_czN); return _CZ_AV.every(a => o.includes(a)); }
+
+// Linhas da fonte → [{w, r: {cod: [respostas]}}]
+function _czLinhas(q) {
+  const fonte = document.getElementById('cz-fonte')?.value || 'banco';
+  if (fonte === 'arquivo') {
+    if (!_CZ.base) return [];
+    const usarF = document.getElementById('cz-fator')?.checked;
+    return _CZ.base.map(x => ({ w: usarF ? (x.fator || 0) : 1, r: x.r }));
+  }
+  const ids = new Set([String(q.id), String(q.banco_id || q.id)]);
+  const tipo = document.getElementById('cz-tipo')?.value || 'todas';
+  const pergs = _czPergs(q);
+  return (DB.registros || []).filter(r => ids.has(String(r.pesquisa_id)) && r.status === 1 && !r.deletado_em && r._origem !== 'pendente' && (tipo === 'todas' || r.origem !== 'ponderacao'))
+    .map(reg => { const r = {}; pergs.forEach(p => { const v = (reg.respostas || {})[String(p.var_cod)] ?? (reg.respostas || {})[p.id]; r[String(p.var_cod)] = _expListaResp(v); }); return { w: 1, r }; });
+}
+// Categorias de uma pergunta (linhas ou colunas)
+function _czCats(p, agrupar) {
+  const opts = p.opts || [];
+  if (agrupar && _czEhAval(p) && p.tipo !== 'multipla') return _CZ_AVG.map(([l, xs]) => ({ l, t: lst => lst.some(v => xs.includes(_czN(v))) }));
+  return opts.map(o => ({ l: o, t: lst => lst.some(v => _czN(v) === _czN(o)) }));
+}
+function _czRespondeu(x, p) { return (x.r[String(p.var_cod)] || []).length > 0; }
+function _czColunas(q, modo, colCod, agrupar) {
+  const pergs = _czPergs(q), tot = [{ g: '', l: 'TOTAL', t: () => true }];
+  const porPerg = (p, g) => _czCats(p, agrupar).map(c => ({ g, l: c.l, t: x => c.t(x.r[String(p.var_cod)] || []) }));
+  if (modo === 'total') return tot;
+  if (modo === 'perfil') {
+    const cfg = _czCfgPerfil(q); const out = [...tot];
+    [['SEXO', cfg.sexo], ['IDADE', cfg.idade], ['GRAU DE INSTRUÇÃO', cfg.instr]].forEach(([g, cod]) => { const p = pergs.find(z => String(z.var_cod) === String(cod)); if (p) out.push(...porPerg(p, g)); });
+    return out;
+  }
+  const p = pergs.find(z => String(z.var_cod) === String(modo === 'regional' ? _czCfgPerfil(q).regional : colCod));
+  if (!p) return tot;
+  return [...tot, ...porPerg(p, modo === 'regional' ? 'REGIONAIS' : '')];
+}
+function _czCfgPerfil(q) {
+  const pergs = _czPergs(q), v = id => document.getElementById(id)?.value;
+  const auto = {
+    sexo: _czAchar(pergs, ['MASCULINO', 'FEMININO']),
+    idade: _czAchar(pergs, ['16 A 24 ANOS', '25 A 34 ANOS', '35 A 54 ANOS', '55 ANOS OU MAIS']),
+    instr: _czAchar(pergs, ['ENSINO FUNDAMENTAL', 'ENSINO MÉDIO', 'ENSINO SUPERIOR']),
+    regional: _czAchar(pergs, ['MATRIZ', 'CIC', 'BOQUEIRÃO']) };
+  const r = k => v('cz-p-' + k) || (auto[k] ? auto[k].var_cod : '');
+  return { sexo: r('sexo'), idade: r('idade'), instr: r('instr'), regional: r('regional') };
+}
+// Cálculo de uma tabela
+function _czCalc(q, linhas, codLin, modo, colCod, agrupar) {
+  const p = _czPergs(q).find(z => String(z.var_cod) === String(codLin));
+  const cats = _czCats(p, agrupar);
+  const resp = linhas.filter(x => _czRespondeu(x, p));
+  const cols = _czColunas(q, modo, colCod, agrupar);
+  const bases = cols.map(c => resp.filter(c.t).reduce((s, x) => s + x.w, 0));
+  const lin = cats.map(cat => ({ l: cat.l, v: cols.map((c, j) => { if (!bases[j]) return null; return resp.filter(c.t).filter(x => cat.t(x.r[String(p.var_cod)] || [])).reduce((s, x) => s + x.w, 0) / bases[j]; }) }));
+  // resposta que não bate com nenhuma alternativa: não some
+  const fora = resp.filter(x => !cats.some(cat => cat.t(x.r[String(p.var_cod)] || [])));
+  if (fora.length) lin.push({ l: 'OUTRAS RESPOSTAS (fora do questionário)', v: cols.map((c, j) => bases[j] ? fora.filter(c.t).reduce((s, x) => s + x.w, 0) / bases[j] : null) });
+  const tot = cols.map((c, j) => bases[j] ? lin.reduce((s, l) => s + (l.v[j] || 0), 0) : null);
+  const titulo = modo === 'perfil' ? 'TABELA DE CRUZAMENTO BÁSICO (PERFIL EM %)' : modo === 'total' ? 'TABELA DE FREQUÊNCIA (%)' : 'TABELA DE CRUZAMENTO ESPECÍFICO (2 QUESTÕES %)';
+  const qcol = modo === 'perfil' ? 'PERFIL' : modo === 'regional' ? 'REGIONAIS' : modo === 'pergunta' ? (_czPergs(q).find(z => String(z.var_cod) === String(colCod)) || {}).txt : '';
+  return { p, cols, bases, lin, tot, titulo, qcol, multipla: p.tipo === 'multipla' };
+}
+function _czFmt(v, dec) { return v == null ? '–' : (v * 100).toFixed(dec ? 1 : 0).replace('.', ',') + '%'; }
+function _czFmtBase(b) { return Number.isInteger(b) ? String(b) : b.toFixed(1).replace('.', ','); }
+function _czHtmlTabela(t, dec, cab) {
+  const grupos = []; t.cols.forEach(c => { const g = grupos[grupos.length - 1]; if (g && g.g === c.g) g.n++; else grupos.push({ g: c.g, n: 1 }); });
+  const temG = grupos.some(g => g.g);
+  return `<div class="cz-folha">${cab}<p class="cz-t1">${_czEsc(t.titulo)}</p><p class="cz-q">${_czEsc(t.p.txt)}</p>${t.qcol ? `<p class="cz-x">x</p><p class="cz-q">${_czEsc(t.qcol)}</p>` : ''}
+  <div style="overflow-x:auto"><table class="cz-tb">${temG ? `<tr class="cz-g"><th></th>${grupos.map(g => `<th colspan="${g.n}">${_czEsc(g.g)}</th>`).join('')}</tr>` : ''}
+  <tr class="cz-h"><th></th>${t.cols.map(c => `<th>${_czEsc(c.l)}</th>`).join('')}</tr>
+  <tr class="cz-b"><td>BASE</td>${t.bases.map(b => `<td>${_czFmtBase(b)}</td>`).join('')}</tr>
+  ${t.lin.map(l => `<tr><td>${_czEsc(l.l)}</td>${l.v.map(v => `<td>${_czFmt(v, dec)}</td>`).join('')}</tr>`).join('')}
+  <tr class="cz-tt"><td>TOTAL*</td>${t.tot.map(v => `<td>${_czFmt(v, dec)}</td>`).join('')}</tr></table></div>
+  <p class="cz-nota">*Se for uma pergunta de múltipla escolha a soma pode ser mais de 100%</p></div>`;
+}
+const _CZ_CSS = `.cz-folha{background:#fff;color:#000;font-family:'Times New Roman',Times,serif;padding:18px 16px 10px;margin-bottom:14px}
+.cz-folha p{margin:0;text-align:center}.cz-t1{font-weight:700;font-size:15px;margin-bottom:6px!important}.cz-sub{font-weight:700;font-size:13px}
+.cz-q{font-size:13px;text-transform:uppercase}.cz-x{font-weight:700}.cz-tb{border-collapse:collapse;margin:10px auto 0;font-size:13px;font-variant-numeric:tabular-nums}
+.cz-tb th,.cz-tb td{padding:3px 8px;text-align:right;white-space:nowrap;color:#000}.cz-tb th{font-weight:700;text-align:center;white-space:normal;max-width:105px;line-height:1.1;vertical-align:bottom}
+.cz-tb td:first-child{text-align:left;font-weight:700;white-space:normal;max-width:300px}.cz-g th{border-bottom:1px solid #000;font-size:12px}
+.cz-b td{font-weight:700}.cz-tt td{font-weight:700;border-top:1px solid #000}.cz-nota{text-align:left!important;font-size:11px;margin-top:6px!important}`;
+
+function pgCruzamentos() {
+  const m = document.getElementById('adm-main');
+  const todas = _filtrarPesquisasDoSupervisor(DB.pesquisas);
+  if (!todas.length) { m.innerHTML = '<div class="al-info">Crie uma pesquisa primeiro.</div>'; return; }
+  const sel = document.getElementById('cz-q')?.value || (todas.find(q => q.ativa) || todas[0]).id;
+  m.innerHTML = `<style>${_CZ_CSS}</style>
+  <div style="font-size:15px;font-weight:800;color:#f0f2f8;margin-bottom:1rem">🔀 Cruzamentos</div>
+  <div class="card">
+    <div class="row">
+      <div class="col"><label>Questionário (perguntas e alternativas)</label><select id="cz-q" onchange="pgCruzamentos()">${todas.map(q => `<option value="${q.id}" ${String(q.id) === String(sel) ? 'selected' : ''}>${_czEsc(nomeQ(q))}</option>`).join('')}</select></div>
+      <div class="col"><label>Dados</label><select id="cz-fonte" onchange="_czAtualizar()"><option value="banco">Entrevistas desta pesquisa no sistema</option><option value="arquivo" ${_CZ.base ? 'selected' : ''}>Base importada (.xlsx)</option></select></div>
+      <div class="col" id="cz-col-tipo"><label>Registros</label><select id="cz-tipo" onchange="_czAtualizar()"><option value="todas">Reais + Ponderadas</option><option value="reais">Só entrevistas reais</option></select></div>
+    </div>
+    <div class="row" id="cz-row-arq" style="margin-top:8px;display:none">
+      <div class="col" style="grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <input type="file" id="cz-arq" accept=".xlsx,.xls" onchange="_czImportar(this.files[0])">
+        <span id="cz-arq-info" style="font-size:12px;color:#9aa3b5">${_CZ.base ? _czEsc(_CZ.nomeBase) + ' — ' + _CZ.base.length + ' linhas' : 'A planilha precisa ter a linha com os códigos das perguntas (ex.: 58910 ou P_58910). Múltipla: uma coluna por alternativa (código_1, código_2…).'}</span>
+        <label style="display:${_CZ.fator ? 'inline-flex' : 'none'};gap:6px;align-items:center;margin:0" id="cz-fator-l"><input type="checkbox" id="cz-fator" style="width:auto" onchange="_czAtualizar()"> Usar coluna FATOR (peso)</label>
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div class="col"><label>Pergunta (linhas)</label><select id="cz-lin" onchange="_czAtualizar()"></select></div>
+      <div class="col"><label>Cruzar por</label><select id="cz-modo" onchange="_czAtualizar()"><option value="perfil">Perfil (sexo, idade e instrução agrupadas)</option><option value="regional">Regional</option><option value="pergunta">Outra pergunta</option><option value="total">Só o total</option></select></div>
+      <div class="col" id="cz-col-col"><label>Pergunta (colunas)</label><select id="cz-col" onchange="_czAtualizar()"></select></div>
+    </div>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:#9aa3b5">Perguntas usadas no Perfil e no Regional</summary>
+      <div class="row" style="margin-top:6px">${['sexo:Sexo', 'idade:Idade agrupada', 'instr:Instrução agrupada', 'regional:Regional'].map(s => { const [k, l] = s.split(':'); return `<div class="col"><label>${l}</label><select id="cz-p-${k}" onchange="_czAtualizar()"></select></div>`; }).join('')}</div>
+    </details>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px">
+      <label style="display:inline-flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="cz-ag" style="width:auto" onchange="_czAtualizar()"> Agrupar avaliação (Ótimo/Bom…)</label>
+      <label style="display:inline-flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="cz-dec" style="width:auto" onchange="_czAtualizar()"> 1 casa decimal</label>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="_czExcel('uma')">📊 Excel desta tabela</button>
+      <button class="btn" onclick="_czPDF('uma')">🖨 PDF desta tabela</button>
+      <button class="btn btn-p" onclick="_czExcel('todas')">📊 Excel — todas × (cruzamento escolhido)</button>
+      <button class="btn btn-p" onclick="_czPDF('todas')">🖨 PDF — todas</button>
+    </div>
+    <div id="cz-msg" style="font-size:12px;color:#f0b840;margin-top:6px"></div>
+  </div>
+  <div id="cz-out"></div>`;
+  const q = _czPesq(), pergs = _czPergs(q);
+  const opt = (p) => `<option value="${_czEsc(p.var_cod)}">${_czEsc((p.num ? p.num + '. ' : '') + p.txt)}</option>`;
+  document.getElementById('cz-lin').innerHTML = pergs.map(opt).join('');
+  document.getElementById('cz-col').innerHTML = pergs.map(opt).join('');
+  const cfg = _czCfgPerfil(q);
+  ['sexo', 'idade', 'instr', 'regional'].forEach(k => { const s = document.getElementById('cz-p-' + k); s.innerHTML = '<option value="">—</option>' + pergs.map(opt).join(''); s.value = cfg[k] || ''; });
+  const primeira = pergs.find(p => ![cfg.sexo, cfg.idade, cfg.instr, cfg.regional].includes(String(p.var_cod)) && !/BAIRRO|IDADE|INSTRU|SEXO/i.test(p.txt));
+  if (primeira) document.getElementById('cz-lin').value = primeira.var_cod;
+  _czAtualizar();
+}
+function _czAtualizar() {
+  const q = _czPesq(); if (!q) return;
+  const fonte = document.getElementById('cz-fonte').value, modo = document.getElementById('cz-modo').value;
+  document.getElementById('cz-row-arq').style.display = fonte === 'arquivo' ? '' : 'none';
+  document.getElementById('cz-col-tipo').style.visibility = fonte === 'arquivo' ? 'hidden' : 'visible';
+  document.getElementById('cz-col-col').style.visibility = modo === 'pergunta' ? 'visible' : 'hidden';
+  const msg = document.getElementById('cz-msg'), out = document.getElementById('cz-out'); msg.textContent = '';
+  const linhas = _czLinhas(q);
+  if (!linhas.length) { out.innerHTML = '<div class="al-info">' + (fonte === 'arquivo' ? 'Importe a base (.xlsx).' : 'Nenhuma entrevista válida desta pesquisa carregada. Aguarde a busca no banco ou clique em Atualizar no Dashboard.') + '</div>'; return; }
+  const lin = document.getElementById('cz-lin').value, col = document.getElementById('cz-col').value;
+  if (modo === 'pergunta' && lin === col) { msg.textContent = 'A pergunta das colunas é a mesma das linhas: escolha outra.'; out.innerHTML = ''; return; }
+  if (modo === 'perfil') { const c = _czCfgPerfil(q); if (!c.sexo || !c.idade || !c.instr) msg.textContent = 'Não achei sexo, idade agrupada ou instrução agrupada no questionário: escolha em "Perguntas usadas no Perfil".'; }
+  if (modo === 'regional' && !_czCfgPerfil(q).regional) msg.textContent = 'Não achei a pergunta de regional: escolha em "Perguntas usadas no Perfil e no Regional".';
+  const t = _czCalc(q, linhas, lin, modo, col, document.getElementById('cz-ag').checked);
+  const pequenas = t.bases.filter(b => b > 0 && b < 30).length;
+  out.innerHTML = _czHtmlTabela(t, document.getElementById('cz-dec').checked, `<p class="cz-sub">${_czEsc(fonte === 'arquivo' ? _CZ.nomeBase : nomeQ(q))}</p>`) +
+    `<div style="font-size:12px;color:#9aa3b5">Base total desta tabela: ${_czFmtBase(t.bases[0])} de ${_czFmtBase(linhas.reduce((s, x) => s + x.w, 0))} (só quem respondeu a pergunta).${pequenas ? ' ⚠ ' + pequenas + ' coluna(s) com base menor que 30.' : ''}</div>`;
+}
+async function _czImportar(file) {
+  if (!file) return;
+  const info = document.getElementById('cz-arq-info'); info.textContent = '⏳ Lendo ' + file.name + '…';
+  try {
+    if (!window.XLSX) await new Promise((ok, err) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = err; document.head.appendChild(s); });
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const nomeAba = wb.SheetNames.find(n => /DESCRI/i.test(n)) || wb.SheetNames[0];
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[nomeAba], { header: 1, defval: '' });
+    const ehCod = v => /^(P_)?\d{4,6}(_\d+)?$/.test(String(v).trim());
+    const iCod = [0, 1, 2].find(i => (aoa[i] || []).filter(ehCod).length >= 5);
+    if (iCod == null) throw new Error('não achei a linha com os códigos das perguntas (ex.: 58910 ou P_58910) nas 3 primeiras linhas');
+    const cods = aoa[iCod].map(v => String(v).trim().replace(/^P_/, ''));
+    let jF = -1; for (let i = 0; i <= iCod; i++) { const k = (aoa[i] || []).findIndex(v => String(v).trim().toUpperCase() === 'FATOR'); if (k >= 0) jF = k; }
+    const multi = {}; const mapa = [];
+    cods.forEach((c, j) => { const m = c.match(/^(\d{4,6})(?:_(\d+))?$/); if (m) mapa.push({ j, cod: m[1] }); });
+    // linhas de dados: depois da linha de códigos e da linha de cabeçalho de texto, se houver
+    const ini = iCod + 1;
+    const base = aoa.slice(ini).filter(r => r.some(v => String(v).trim() !== '')).map(r => {
+      const x = {}; mapa.forEach(({ j, cod }) => { const v = String(r[j] ?? '').trim(); (x[cod] = x[cod] || []); if (v) x[cod].push(v); });
+      return { r: x, fator: jF >= 0 ? parseFloat(String(r[jF]).replace(',', '.')) || 0 : 1 };
+    });
+    _CZ.base = base; _CZ.nomeBase = file.name.replace(/\.xlsx?$/i, ''); _CZ.fator = jF >= 0;
+    // confere com o questionário escolhido
+    const q = _czPesq(), pc = new Set(_czPergs(q).map(p => String(p.var_cod)));
+    const doArq = new Set(mapa.map(m => m.cod)); const semQ = [...doArq].filter(c => !pc.has(c));
+    pgCruzamentos();
+    document.getElementById('cz-msg').textContent = `✓ ${base.length} entrevistas importadas · ${doArq.size} perguntas` + (semQ.length ? ` · ⚠ ${semQ.length} código(s) que não estão no questionário escolhido (ficam fora): ${semQ.slice(0, 8).join(', ')}` : '');
+  } catch (e) { info.textContent = '⚠ ' + (e.message || e); }
+}
+function _czTabelas(qual) {
+  const q = _czPesq(), linhas = _czLinhas(q), modo = document.getElementById('cz-modo').value, col = document.getElementById('cz-col').value, ag = document.getElementById('cz-ag').checked;
+  if (!linhas.length) { alert('Sem dados para cruzar.'); return []; }
+  if (qual === 'uma') return [_czCalc(q, linhas, document.getElementById('cz-lin').value, modo, col, ag)];
+  const cfg = _czCfgPerfil(q), pular = new Set([cfg.sexo, cfg.idade, cfg.instr, cfg.regional, modo === 'pergunta' ? col : ''].map(String));
+  return _czPergs(q).filter(p => !pular.has(String(p.var_cod)) && !/BAIRRO|IDADE|GRAU DE INSTRU|SEXO DO ENTREV/i.test(p.txt) && linhas.some(x => _czRespondeu(x, p))).map(p => _czCalc(q, linhas, p.var_cod, modo, col, ag));
+}
+function _czNomeArq(sufixo) { const q = _czPesq(); const f = document.getElementById('cz-fonte').value; return ((f === 'arquivo' ? _CZ.nomeBase : nomeQ(q)) + '_' + sufixo).replace(/[^\wÀ-ú-]+/g, '_'); }
+async function _czExcel(qual) {
+  const ts = _czTabelas(qual); if (!ts.length) return;
+  if (!window.XLSX) await new Promise(ok => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; document.head.appendChild(s); });
+  const aoa = [], merges = [], fmt = [], q = _czPesq(), sub = document.getElementById('cz-fonte').value === 'arquivo' ? _CZ.nomeBase : nomeQ(q);
+  ts.forEach(t => {
+    const n = t.cols.length + 1, add = (r) => { aoa.push(r); return aoa.length - 1; };
+    [t.titulo, sub, t.p.txt].concat(t.qcol ? ['x', t.qcol] : []).forEach(x => { const i = add([x]); merges.push({ s: { r: i, c: 0 }, e: { r: i, c: n - 1 } }); });
+    if (t.cols.some(c => c.g)) { const r = ['']; t.cols.forEach(c => r.push(c.g)); add(r); }
+    add([''].concat(t.cols.map(c => c.l)));
+    add(['BASE'].concat(t.bases));
+    t.lin.forEach(l => { const i = add([l.l].concat(l.v.map(v => v == null ? '–' : v))); fmt.push(i); });
+    fmt.push(add(['TOTAL*'].concat(t.tot.map(v => v == null ? '–' : v))));
+    add(['*Se for uma pergunta de múltipla escolha a soma pode ser mais de 100%']); add([]); add([]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!merges'] = merges; ws['!cols'] = [{ wch: 46 }].concat(Array(40).fill({ wch: 15 }));
+  const fz = document.getElementById('cz-dec').checked ? '0.0%' : '0%';
+  fmt.forEach(i => { (aoa[i] || []).forEach((v, c) => { if (c && typeof v === 'number') { const ref = XLSX.utils.encode_cell({ r: i, c }); if (ws[ref]) ws[ref].z = fz; } }); });
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Cruzamentos'); XLSX.writeFile(wb, _czNomeArq(qual === 'uma' ? 'cruzamento' : 'todas_' + document.getElementById('cz-modo').value) + '.xlsx');
+  toast(`✓ Excel gerado · ${ts.length} tabela(s)`);
+}
+function _czPDF(qual) {
+  const ts = _czTabelas(qual); if (!ts.length) return;
+  const q = _czPesq(), dec = document.getElementById('cz-dec').checked, sub = document.getElementById('cz-fonte').value === 'arquivo' ? _CZ.nomeBase : nomeQ(q);
+  const w = window.open('', '_blank'); if (!w) { alert('O navegador bloqueou a nova aba. Libere pop-ups para este site.'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${_czEsc(_czNomeArq('cruzamentos'))}</title><style>${_CZ_CSS} body{margin:0;background:#fff} .cz-folha{page-break-inside:avoid} @page{size:A4 landscape;margin:12mm}</style></head><body>${ts.map(t => _czHtmlTabela(t, dec, `<p class="cz-sub">${_czEsc(sub)}</p>`)).join('')}<script>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+window.pgCruzamentos = pgCruzamentos; window._czAtualizar = _czAtualizar; window._czImportar = _czImportar; window._czExcel = _czExcel; window._czPDF = _czPDF;
 
 // ═══════════════════════════════════════════════════════════════
 //  v33 — BASE DE CAMPO (MODELO KAS)
