@@ -4208,7 +4208,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'busca-v38-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'nome-v39-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -20510,6 +20510,11 @@ function renderOpPerg() {
     <div class="ns-row"><button class="ns-btn ${val===6?'on':''}" onclick="selE('${p.id}',6)">NÃO SABE</button><button class="ns-btn ${val===7?'on':''}" onclick="selE('${p.id}',7)">NÃO RESPONDEU</button></div>`;
   } else if(ehPergIdade(p) && !((p.opts||[]).length >= 2)) {
     opc = htmlFaixasIdade(p.id, val);
+  } else if(p.tipo==='aberta' && _ehPergNome(p)) {
+    opc=`<input id="aberta_${p.id}" type="text" autocomplete="off" maxlength="60" value="${String(val||'').replace(/"/g,'&quot;')}" placeholder="Primeiro nome"
+      style="width:100%;padding:12px;border:1.5px solid #3a4560;border-radius:10px;font-size:16px;font-family:inherit"
+      onchange="eResps['${p.id}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();avancarP()}">
+      <button type="button" class="ns-btn ${val===_NOME_RECUSA?'on':''}" style="margin-top:10px" onclick="_nomeNaoQuis('${p.id}')">NÃO QUIS INFORMAR</button>`;
   } else if(p.tipo==='aberta') {
     opc=`<textarea id="aberta_${p.id}" rows="3" style="width:100%;padding:10px 12px;border:1.5px solid #3a4560;border-radius:10px;font-size:14px;font-family:inherit;resize:vertical" placeholder="Digite a resposta..." onchange="eResps['${p.id}']=this.value">${val||''}</textarea>`;
   } else {
@@ -21595,6 +21600,18 @@ function confirmarPreview(resultado) {
   window._importPendente = resultado;
 }
 
+// v39: reconhece a pergunta de primeiro nome (Word ou fixa do sistema)
+function _ehPergNome(p) { return /PRIMEIRO NOME|QUAL (É )?O SEU NOME|SEU NOME\?/i.test(String((p && p.txt) || '')); }
+window._ehPergNome = _ehPergNome;
+const _NOME_RECUSA = 'NÃO QUIS INFORMAR';
+function _nomeNaoQuis(pid) {
+  const el = document.getElementById('aberta_' + pid);
+  if (el) el.value = _NOME_RECUSA;
+  eResps[pid] = _NOME_RECUSA;
+  avancarP();
+}
+window._nomeNaoQuis = _nomeNaoQuis;
+
 function parseQuestionario(texto, nomeArquivo) {
   // Limpa e normaliza
   const linhas = texto.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n').map(l=>l.trim()).filter(Boolean);
@@ -21818,6 +21835,19 @@ function parseQuestionario(texto, nomeArquivo) {
       ...(demoCampo ? {demoCampo} : {})
     };
   });
+
+  // v39: toda pesquisa importada tem a pergunta fixa de primeiro nome, como 1ª
+  // da entrevista. Só entra se o Word ainda não tiver uma pergunta de nome.
+  // Sem var_cod (não inventa código para o outro sistema): a resposta fica na
+  // chave p_<id do banco>. Aberta, fora dos cruzamentos; a Base de campo (modelo
+  // KAS) já deixa o nome de fora (LGPD).
+  if (!perguntas.some(p => _ehPergNome(p))) {
+    perguntas.unshift({
+      id: 'p_nome_fixo', num: 0, numStr: '0', var_cod: '',
+      txt: 'POR GENTILEZA, QUAL O SEU PRIMEIRO NOME?',
+      tipo: 'aberta', opts: [], ic: '', cruzavel: false, nomeFixo: true
+    });
+  }
 
   return { id: null, nome, cidade, meta: 0, ativa: true, abordagem, encerramento, perguntas,
     status_var_cod: (_blocoStatus && _blocoStatus.var_cod) || '', status_txt_word: (_blocoStatus && _blocoStatus.txt) || '', status_opts: (_blocoStatus && _blocoStatus.opts) || [] };
