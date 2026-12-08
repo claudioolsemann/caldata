@@ -4208,7 +4208,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'nome-v39-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'nome-final-v40-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -7407,6 +7407,12 @@ function renderEditorQ(titulo) {
                     onclick="reimportarWordNaPesquisa('${q.id}')"
                     title="Substitui TODAS as perguntas atuais pelas do novo arquivo Word. As respostas já gravadas dos entrevistados são preservadas, mas perguntas em comum só pelo número.">
               🔄 Reimportar Word (substitui)
+            </button>` : ''}
+          ${(q.perguntas && q.perguntas.length > 0 && !q.perguntas.some(p => _ehPergNome(p))) ? `
+            <button class="btn btn-sm" id="btn-incluir-nome" style="color:#2dc98e;border-color:#2dc98e;font-size:11px"
+                    onclick="_incluirPergNomeEditor()"
+                    title="Inclui POR GENTILEZA, QUAL O SEU PRIMEIRO NOME? como última pergunta (sem código, fora dos cruzamentos). Depois clique em Salvar pesquisa.">
+              + Pergunta de primeiro nome
             </button>` : ''}
         </div>
         <div id="lista-pergs">${pergsHtml}</div>
@@ -18498,7 +18504,7 @@ window.pgCruzamentos = pgCruzamentos; window._czAtualizar = _czAtualizar; window
 //             Col1 = STATUS DAS LIGAÇÕES, depois as perguntas na ordem;
 //             múltipla = uma coluna por alternativa (texto se marcou, vazio se não);
 //             última coluna FATOR (= 1: o peso já está nos registros de ponderação).
-//  Pergunta de primeiro nome não vai (igual ao modelo / LGPD).
+//  v40: primeiro nome vai na ÚLTIMA coluna (depois do FATOR), sem mexer nas Col.
 // ═══════════════════════════════════════════════════════════════
 function _bcNorm(s) { return String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim().replace(/[\s,.;:?*]+$/, ''); }
 function _bcEhNome(p) { return /PRIMEIRO NOME|QUAL (É )?O SEU NOME|SEU NOME\?/i.test(String(p.txt || '')); }
@@ -18560,6 +18566,12 @@ function expBaseCampoKAS() {
     }
   });
   row2.push('FATOR'); row1.push('');
+  // v40: PRIMEIRO NOME na última coluna (só se a pesquisa tem a pergunta de nome)
+  const pNome = (q.perguntas || []).find(p => _bcEhNome(p));
+  if (pNome) { row2.push('PRIMEIRO NOME'); row1.push(pNome.var_cod ? 'P_' + pNome.var_cod : ''); plan2.push(['PRIMEIRO NOME']); }
+  const valNome = (reg) => { if (!pNome) return ''; const r = reg.respostas || {};
+    const v = (pNome.var_cod ? r[String(pNome.var_cod)] : undefined) ?? (pNome.banco_id ? r['p_' + pNome.banco_id] : undefined) ?? r[pNome.id] ?? '';
+    return Array.isArray(v) ? v.join(' ') : String(v); };
 
   function gerarSeqId(idx, total) { const base = 1000 + Math.floor(idx * (9000 / Math.max(total, 1))); const salto = ((idx * 37 + 13) % 89) + 1; return base + salto; }
   const rows = regs.map((reg, idx) => {
@@ -18574,6 +18586,7 @@ function expBaseCampoKAS() {
       row.push(fora[c.k - 1] || '');
     });
     row.push(1);
+    if (pNome) row.push(valNome(reg));
     return row;
   });
 
@@ -21603,6 +21616,23 @@ function confirmarPreview(resultado) {
 // v39: reconhece a pergunta de primeiro nome (Word ou fixa do sistema)
 function _ehPergNome(p) { return /PRIMEIRO NOME|QUAL (É )?O SEU NOME|SEU NOME\?/i.test(String((p && p.txt) || '')); }
 window._ehPergNome = _ehPergNome;
+// v40: monta a pergunta fixa de primeiro nome (última da entrevista)
+function _novaPergNome(pergs, id) {
+  const maxNum = (pergs || []).reduce((m, p) => Math.max(m, parseInt(p.num) || 0), 0);
+  return { id: id || ('p_nome_' + Date.now()), num: maxNum + 1, numStr: String(maxNum + 1), var_cod: '',
+    txt: 'POR GENTILEZA, QUAL O SEU PRIMEIRO NOME?', tipo: 'aberta', opts: [], ic: '', cruzavel: false, nomeFixo: true };
+}
+// v40: editor — inclui a pergunta de nome numa pesquisa que já existe (ex.: em campo)
+function _incluirPergNomeEditor() {
+  if (!editandoQ) return;
+  if (!editandoQ.perguntas) editandoQ.perguntas = [];
+  if (editandoQ.perguntas.some(p => _ehPergNome(p))) { toast('Esta pesquisa já tem a pergunta de primeiro nome'); return; }
+  editandoQ.perguntas.push(_novaPergNome(editandoQ.perguntas));
+  atualizarListaPergs();
+  const b = document.getElementById('btn-incluir-nome'); if (b) b.style.display = 'none';
+  toast('✓ Pergunta de primeiro nome incluída no final — clique em Salvar pesquisa');
+}
+window._incluirPergNomeEditor = _incluirPergNomeEditor;
 const _NOME_RECUSA = 'NÃO QUIS INFORMAR';
 function _nomeNaoQuis(pid) {
   const el = document.getElementById('aberta_' + pid);
@@ -21836,17 +21866,13 @@ function parseQuestionario(texto, nomeArquivo) {
     };
   });
 
-  // v39: toda pesquisa importada tem a pergunta fixa de primeiro nome, como 1ª
-  // da entrevista. Só entra se o Word ainda não tiver uma pergunta de nome.
+  // v40: toda pesquisa importada tem a pergunta fixa de primeiro nome, como
+  // ÚLTIMA da entrevista. Só entra se o Word ainda não tiver uma pergunta de nome.
   // Sem var_cod (não inventa código para o outro sistema): a resposta fica na
   // chave p_<id do banco>. Aberta, fora dos cruzamentos; a Base de campo (modelo
   // KAS) já deixa o nome de fora (LGPD).
   if (!perguntas.some(p => _ehPergNome(p))) {
-    perguntas.unshift({
-      id: 'p_nome_fixo', num: 0, numStr: '0', var_cod: '',
-      txt: 'POR GENTILEZA, QUAL O SEU PRIMEIRO NOME?',
-      tipo: 'aberta', opts: [], ic: '', cruzavel: false, nomeFixo: true
-    });
+    perguntas.push(_novaPergNome(perguntas, 'p_nome_fixo'));
   }
 
   return { id: null, nome, cidade, meta: 0, ativa: true, abordagem, encerramento, perguntas,
