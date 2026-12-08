@@ -4208,7 +4208,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'recarregar-v37-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'busca-v38-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -6513,7 +6513,9 @@ function _renderPgOperadores() {
       ? `<button class="btn btn-sm btn-d" onclick="excluirOp('${o.id}')">Excluir</button>`
       : '';
 
-    return `<tr>
+    const _buscaTxt = _opBuscaNorm(o.nome + ' ' + (o.login||''));
+    const _buscaOk = !_opBuscaAtual() || _buscaTxt.includes(_opBuscaAtual());
+    return `<tr data-busca="${_buscaTxt.replace(/"/g,'')}" style="${_buscaOk?'':'display:none'}">
       <td><div style="display:flex;align-items:center;gap:8px">
         <div class="av">${o.nome.split(' ').map(n=>n[0]).join('').slice(0,2)}</div>
         <div><strong>${o.nome}</strong><br><code style="font-size:11px">${o.login}</code></div>
@@ -6566,6 +6568,10 @@ function _renderPgOperadores() {
           <button class="btn btn-sm ${_abaOp==='ativos'?'btn-p':''}" onclick="window._opAba='ativos';_renderPgOperadores()">Ativos (${_qtdAtivos})</button>
           <button class="btn btn-sm ${_abaOp==='inativos'?'btn-p':''}" onclick="window._opAba='inativos';_renderPgOperadores()">Inativos (${_qtdInativos})</button>
         </span>
+        <input id="op-busca" type="search" placeholder="🔎 Buscar nome ou login" value="${String(window._opBusca||'').replace(/"/g,'&quot;')}"
+          oninput="window._opBusca=this.value;_opAplicarBusca()" autocomplete="off"
+          style="width:240px;font-size:12px;padding:6px 10px;margin:0">
+        <span id="op-busca-cont" style="font-size:11px;color:#8b95aa"></span>
         <span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:500;color:#8b95aa">
           <span style="width:7px;height:7px;border-radius:50%;background:#1D9E75;animation:pulse 2s infinite"></span>
           atualiza a cada 15s
@@ -6610,7 +6616,28 @@ function _renderPgOperadores() {
       </div>
       <div style="font-size:11px;color:#8b95aa;margin-top:8px">A mensagem incluirá o link + lista de operadores com login e senha para facilitar o envio.</div>
     </div>`;
+  _opAplicarBusca();
 }
+
+// v38: busca de operadores por nome ou login (filtra na tela, sem redesenhar,
+// para não perder o foco enquanto digita; vale nas abas Ativos e Inativos)
+function _opBuscaNorm(s) { return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim(); }
+function _opBuscaAtual() { return _opBuscaNorm(window._opBusca || ''); }
+function _opAplicarBusca() {
+  const q = _opBuscaAtual();
+  const linhas = [...document.querySelectorAll('#adm-main tbody tr[data-busca]')];
+  let vis = 0;
+  linhas.forEach(tr => { const ok = !q || tr.getAttribute('data-busca').includes(q); tr.style.display = ok ? '' : 'none'; if (ok) vis++; });
+  const cont = document.getElementById('op-busca-cont');
+  if (cont) cont.textContent = q ? (vis + ' de ' + linhas.length) : '';
+  const tb = document.querySelector('#adm-main tbody');
+  let nada = document.getElementById('op-busca-nada');
+  if (q && linhas.length && !vis) {
+    if (!nada && tb) { nada = document.createElement('tr'); nada.id = 'op-busca-nada'; nada.innerHTML = '<td colspan="10" style="text-align:center;color:#c4cad8;padding:20px">Nenhum operador encontrado nesta aba.</td>'; tb.appendChild(nada); }
+  } else if (nada) nada.remove();
+}
+window._opAplicarBusca = _opAplicarBusca;
+
 
 async function atribuirQ(opId, qId) {
   // Wrapper sobre _atribuirPesquisaAoOperador (unificação dos 2 caminhos
