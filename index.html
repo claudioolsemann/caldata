@@ -3929,6 +3929,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         🔔
         <span id="sino-badge" style="display:none;position:absolute;top:-6px;right:-6px;background:#FF4D00;color:#fff;border-radius:50%;min-width:18px;height:18px;font-size:10px;font-weight:800;line-height:18px;text-align:center;padding:0 4px">0</span>
       </button>
+      <button class="btn btn-sm" id="adm-btn-recarregar" onclick="recarregarSistema()" title="Recarrega o sistema com a versão mais recente (programa, perguntas e cotas)">🔄 Recarregar</button>
       <button class="btn btn-sm" onclick="logout()">Sair</button>
     </div>
   </div>
@@ -3981,6 +3982,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         <span id="chat-badge" style="display:none;position:absolute;top:-4px;right:-4px;background:#FF4D00;color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;font-weight:800;line-height:16px;text-align:center">!</span>
       </button>
       <button class="btn btn-sm" id="op-btn-pausa" onclick="if(!_opBloqueioLigacao('pausar'))abreM('m-pausa')" style="color:#f0b840;border-color:#f0b840">⏸ Pausa</button>
+      <button class="btn btn-sm" id="op-btn-recarregar" onclick="recarregarSistema()" style="color:#2dc98e;border-color:#2dc98e">🔄 Recarregar</button>
       <button class="btn btn-sm" id="op-btn-sair" onclick="logout()">Sair</button>
     </div>
   </div>
@@ -4206,7 +4208,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'zeros-v36-2026-12-02'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'recarregar-v37-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -6447,7 +6449,12 @@ function pgOperadores() {
 }
 
 function _renderPgOperadores() {
-  const ops = _filtrarOperadoresDoSupervisor(DB.operadores).filter(o => !o.excluido);
+  // v37: lista principal só com ativos (equipe e admins); inativos em aba própria
+  const _opsTodos = _filtrarOperadoresDoSupervisor(DB.operadores).filter(o => !o.excluido);
+  const _qtdAtivos = _opsTodos.filter(o => o.ativo).length;
+  const _qtdInativos = _opsTodos.length - _qtdAtivos;
+  const _abaOp = window._opAba === 'inativos' ? 'inativos' : 'ativos';
+  const ops = _opsTodos.filter(o => _abaOp === 'inativos' ? !o.ativo : !!o.ativo);
   const pesAtivas = _filtrarPesquisasDoSupervisor(DB.pesquisas.filter(p=>p.ativa));
 
   // Detecta pesquisas com nome duplicado pra alertar visualmente
@@ -6554,7 +6561,11 @@ function _renderPgOperadores() {
   document.getElementById('adm-main').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
       <div style="font-size:15px;font-weight:800;display:flex;align-items:center;gap:10px">
-        Operadores (${ops.length})
+        Operadores
+        <span style="display:inline-flex;gap:6px">
+          <button class="btn btn-sm ${_abaOp==='ativos'?'btn-p':''}" onclick="window._opAba='ativos';_renderPgOperadores()">Ativos (${_qtdAtivos})</button>
+          <button class="btn btn-sm ${_abaOp==='inativos'?'btn-p':''}" onclick="window._opAba='inativos';_renderPgOperadores()">Inativos (${_qtdInativos})</button>
+        </span>
         <span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:500;color:#8b95aa">
           <span style="width:7px;height:7px;border-radius:50%;background:#1D9E75;animation:pulse 2s infinite"></span>
           atualiza a cada 15s
@@ -6566,10 +6577,10 @@ function _renderPgOperadores() {
     <div style="overflow-x:auto;margin-bottom:1rem">
       <table class="tbl">
         <thead><tr><th>Nome</th><th>Nº</th><th>Perfil</th><th>Status</th><th>Login</th><th>Sessão</th><th>Questionário fixo</th><th>Localidades</th><th>Válidas</th><th>Ações</th></tr></thead>
-        <tbody>${rows||'<tr><td colspan="10" style="text-align:center;color:#c4cad8;padding:20px">Nenhum operador. Clique em "+ Novo operador".</td></tr>'}</tbody>
+        <tbody>${rows||(_abaOp==='inativos'?'<tr><td colspan="10" style="text-align:center;color:#c4cad8;padding:20px">Nenhum cadastro inativo.</td></tr>':'<tr><td colspan="10" style="text-align:center;color:#c4cad8;padding:20px">Nenhum operador. Clique em "+ Novo operador".</td></tr>')}</tbody>
       </table>
     </div>
-    <div style="font-size:12px;color:#c4cad8;margin-bottom:1rem">💡 "Questionário fixo" define qual pesquisa o operador abre automaticamente ao entrar. Deixe "Livre" para ele escolher.</div>
+    <div style="font-size:12px;color:#c4cad8;margin-bottom:1rem">${_abaOp==='inativos' ? '💡 Cadastros desativados. Clique em "Ativar" para o operador voltar à lista principal e poder entrar no sistema.' : '💡 "Questionário fixo" define qual pesquisa o operador abre automaticamente ao entrar. Deixe "Livre" para ele escolher. Os desativados ficam na aba "Inativos".'}</div>
     ${_ehMaster() ? `
     <div class="card" style="background:rgba(255,77,0,.12);border-color:rgba(255,77,0,.3)">
       <div style="font-size:13px;font-weight:700;color:#FF7A40;margin-bottom:6px">🔐 Senha do administrador <span style="font-size:11px;font-weight:400;color:#8b95aa">(somente admin master)</span></div>
@@ -6637,6 +6648,34 @@ async function criarOperador() {
   const perfil = document.getElementById('nop-perfil').value;
   if (!nome||!login||!senha) { toast('Preencha todos os campos'); return; }
   if (senha.length < 4) { toast('Senha mínimo 4 caracteres'); return; }
+
+  // v37: evita cadastro duplicado — confere login e nome (sem acento/maiúsculas)
+  try { if (typeof sincronizarOperadoresDoBanco === 'function') await sincronizarOperadoresDoBanco(); } catch(_) {}
+  {
+    const _nk = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+    const _existentes = (DB.operadores || []).filter(o => !o.excluido);
+    const _mesmo = _existentes.find(o => String(o.login||'').toLowerCase() === login)
+                || _existentes.find(o => _nk(o.nome) === _nk(nome));
+    if (_mesmo) {
+      const _porLogin = String(_mesmo.login||'').toLowerCase() === login;
+      if (!_mesmo.ativo) {
+        const _reativar = confirm('⚠ CADASTRO JÁ EXISTE NA ABA INATIVOS\n\n' +
+          _mesmo.nome + ' (login: ' + _mesmo.login + ')\n\n' +
+          'OK = reativar este cadastro (não cria outro)\nCancelar = não fazer nada');
+        if (_reativar) {
+          fechaM('m-novo-op');
+          window._opAba = 'ativos';
+          await toggleOp(_mesmo.id);
+        }
+        return;
+      }
+      if (_porLogin) {
+        alert('⚠ O login "' + login + '" já é usado por ' + _mesmo.nome + ' (cadastro ativo).\n\nEscolha outro login.');
+        return;
+      }
+      if (!confirm('⚠ Já existe um cadastro ATIVO com este nome:\n\n' + _mesmo.nome + ' (login: ' + _mesmo.login + ')\n\nCriar outro mesmo assim (homônimo)?')) return;
+    }
+  }
 
   // Admin normal não pode criar admin_master
   if (perfil === 'admin_master' && !_ehMaster()) {
@@ -6778,7 +6817,7 @@ async function toggleOp(id) {
   });
   if (error) { toast('❌ ' + (error.message||'Erro')); console.error(error); return; }
 
-  toast(novoAtivo ? '✓ Operador ativado' : 'Operador desativado');
+  toast(novoAtivo ? '✓ Operador ativado — está na aba Ativos' : 'Operador desativado — foi para a aba Inativos');
   pgOperadores();
 }
 
@@ -14665,7 +14704,14 @@ async function pgChat() {
     ops.map((o,i)=>`<option value="op_${o.id}">👤 OP ${i+1} — ${o.nome}</option>`).join('');
 
   const msgs = [...DB.mensagens].sort((a,b)=>b.dh.localeCompare(a.dh));
-  const msgsHTML = msgs.length ? msgs.slice(0,50).map(m=>{
+  // v37: na tela ficam só as pendentes (resposta de operador não lida pelo admin
+  // ou mensagem enviada ainda não lida). O resto vai para a Caixa de mensagens.
+  const _admLidas = _admMsgsLidasSet();
+  const _ehResp = m => (m.de_perfil === 'operador' || m.dest === 'admin' || m.dest_tipo === 'admin');
+  const _pend = m => !_admLidas.has(_admMsgKey(m)) && (_ehResp(m) ? true : !m.lida);
+  const msgsTela  = msgs.filter(_pend);
+  const msgsCaixa = msgs.filter(m => !_pend(m));
+  const _cardMsg = (m, naTela) => {
     const data = new Date(m.dh).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     // FASE 4 SUB-2: rótulo distingue mensagens DO operador (resposta) vs DO admin
     let destLbl;
@@ -14699,8 +14745,13 @@ async function pgChat() {
       </div>
       <div style="font-size:13px;color:#f0f2f8">${m.texto}</div>
       ${entregaHtml}
+      ${naTela ? `<div style="margin-top:8px;text-align:right"><button class="btn btn-sm" onclick="admArquivarMsg('${_admMsgKey(m)}')" title="Tira da tela e guarda na Caixa de mensagens">${isResposta ? '✓ Lida' : '📁 Arquivar'}</button></div>` : ''}
     </div>`;
-  }).join('') : '<div style="font-size:13px;color:#8b95aa;text-align:center;padding:20px">Nenhuma mensagem enviada ainda.</div>';
+  };
+  const msgsHTML = msgsTela.length ? msgsTela.map(m => _cardMsg(m, true)).join('')
+    : '<div style="font-size:13px;color:#8b95aa;text-align:center;padding:20px">Nenhuma mensagem pendente.</div>';
+  const caixaHTML = msgsCaixa.length ? msgsCaixa.slice(0,200).map(m => _cardMsg(m, false)).join('')
+    : '<div style="font-size:13px;color:#8b95aa;text-align:center;padding:20px">Caixa vazia.</div>';
 
   document.getElementById('adm-main').innerHTML = `
     <div style="font-size:15px;font-weight:800;color:#f0f2f8;margin-bottom:1rem">💬 Chat com Operadores</div>
@@ -14716,10 +14767,27 @@ async function pgChat() {
       </div>
     </div>
     <div class="card">
-      <div class="card-title">Histórico de mensagens (últimas 50)</div>
+      <div class="card-title">Pendentes (${msgsTela.length})</div>
+      <div style="font-size:11px;color:#8b95aa;margin:-4px 0 8px">Respostas dos operadores ainda não marcadas como lidas e mensagens enviadas que ainda não foram lidas.</div>
       ${msgsHTML}
-    </div>`;
+    </div>
+    <details class="card" id="chat-caixa">
+      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#c4cad8">📁 Caixa de mensagens (${msgsCaixa.length})</summary>
+      <div style="margin-top:10px">${caixaHTML}</div>
+    </details>`;
 }
+
+// v37: controle local de mensagens arquivadas pelo admin (por navegador)
+function _admMsgKey(m) { return String(m.banco_id || m.id || (m.dh + '|' + String(m.texto||'').slice(0,40))); }
+function _admMsgsLidasSet() {
+  try { return new Set(JSON.parse(localStorage.getItem('call_adm_msgs_lidas') || '[]')); } catch(_) { return new Set(); }
+}
+function admArquivarMsg(key) {
+  const s = _admMsgsLidasSet(); s.add(String(key));
+  try { localStorage.setItem('call_adm_msgs_lidas', JSON.stringify([...s].slice(-2000))); } catch(_) {}
+  pgChat();
+}
+window.admArquivarMsg = admArquivarMsg;
 
 async function enviarMensagemChat() {
   const dest  = document.getElementById('chat-dest')?.value;
@@ -21134,6 +21202,28 @@ function _encerrarOutroMunicipio(){
 window._encerrarOutroMunicipio = _encerrarOutroMunicipio;
 
 // Bloqueio claro quando há ligação em aberto (mensagem na tela, não só toast)
+// ─── v37: Recarregar sistema (admin e operador) ───
+// Recarrega a página buscando a versão atual do programa no servidor
+// (parâmetro ?r= evita a cópia em cache). Com ligação ou entrevista aberta,
+// fica bloqueado até o status ser registrado — nenhuma entrevista é perdida.
+function recarregarSistema() {
+  const naTelaOp = !!document.querySelector('#tela-op.ativa');
+  if (naTelaOp || window._opEntrevistaAtiva || window._telAtual) {
+    if (_opBloqueioLigacao('recarregar o sistema')) return;
+    if (window._opEntrevistaAtiva) {
+      try { alert('⚠ ENTREVISTA EM ANDAMENTO\n\nFinalize ou marque "Abandonou" antes de recarregar o sistema.'); } catch(_) {}
+      return;
+    }
+  } else {
+    let ok = true;
+    try { ok = confirm('Recarregar o sistema?\n\nO que não foi salvo nesta tela será perdido.'); } catch(_) {}
+    if (!ok) return;
+  }
+  const url = location.pathname + '?r=' + Date.now() + location.hash;
+  location.replace(url);
+}
+window.recarregarSistema = recarregarSistema;
+
 function _opBloqueioLigacao(acao) {
   const t = window._telAtual;
   if (!t) return false;
@@ -21149,7 +21239,7 @@ function _opBloqueioLigacao(acao) {
 // Indicador visual: Pausa/Sair ficam apagados enquanto há ligação em aberto
 setInterval(() => {
   const aberto = !!window._telAtual;
-  ['op-btn-pausa','op-btn-sair'].forEach(id => {
+  ['op-btn-pausa','op-btn-sair','op-btn-recarregar'].forEach(id => {
     const b = document.getElementById(id);
     if (!b) return;
     b.style.opacity = aberto ? '0.35' : '';
