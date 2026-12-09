@@ -4208,7 +4208,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'nome-auto-v41-2026-12-08'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'cota-liberada-v42-2026-12-09'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -20490,6 +20490,8 @@ function iniciarEntrevista() {
       return;
     }
   }
+  // v42: liberação da cota do perfil vale só para esta entrevista
+  window._cotaLiberadaEm = null; window._cotaLiberadaPerfil = null;
   // v41: primeiro nome sempre no fim da entrevista
   if (!(ePesquisa.perguntas || []).some(p => _ehPergNome(p))) {
     ePesquisa = Object.assign({}, ePesquisa, { perguntas: [...ePesquisa.perguntas, _novaPergNome(ePesquisa.perguntas, 'p_nome_fixo')] });
@@ -20730,7 +20732,11 @@ function avancarP(){
     const demo = _coletarDemo();
     // Só verificar se temos dados suficientes para pelo menos uma cota
     if(demo.sexo || demo.faixa_etaria || demo.escolaridade || demo.regiao) {
-      const bloq = verificarCotas(ePesquisa.id, demo);
+      const bloq = _cotaLiberadaValida(demo) ? [] : verificarCotas(ePesquisa.id, demo);
+      if (bloq.length === 0 && _perfilChave(demo) && window._cotaLiberadaPerfil !== _perfilChave(demo)) {
+        window._cotaLiberadaEm = new Date().toISOString();
+        window._cotaLiberadaPerfil = _perfilChave(demo);
+      }
       if(bloq.length > 0) {
         if (_irParaPerguntaCota()) return; // pesquisa com pergunta de cortesia (52)
         // Verificar se é cota de região (encerramento) ou perfil (redirecionar)
@@ -20954,9 +20960,22 @@ function finalizarE(){
   _finalizarComVerif(demo);
 }
 
+// v42: cota liberada — se o perfil tinha vaga quando o agente respondeu o
+// perfil, a entrevista grava como válida mesmo que a cota feche no meio.
+function _perfilChave(demo) {
+  return (demo && demo.sexo && demo.faixa_etaria && demo.escolaridade)
+    ? [demo.sexo, demo.faixa_etaria, demo.escolaridade].join('|') : '';
+}
+function _cotaLiberadaValida(demo) {
+  const em = window._cotaLiberadaEm, chave = _perfilChave(demo);
+  if (!em || !chave || window._cotaLiberadaPerfil !== chave) return false;
+  const t = Date.parse(em);
+  return !isNaN(t) && (Date.now() - t) < 90 * 60000;
+}
+
 function _finalizarComVerif(demo){
   // ── Verificação de cotas ──
-  const cotasBloqueadas = verificarCotas(ePesquisa.id, demo);
+  const cotasBloqueadas = _cotaLiberadaValida(demo) ? [] : verificarCotas(ePesquisa.id, demo);
   if (cotasBloqueadas.length > 0) {
     if (_irParaPerguntaCota()) return; // pesquisa com pergunta de cortesia (52)
     const ehRegiao = cotasBloqueadas.every(b => b.chave === 'regiao' || b.chave === '__geral__');
@@ -21003,7 +21022,7 @@ function _finalizarComVerif(demo){
     escolaridade: demo.escolaridade || null,
     renda: null,
     regiao: demo.regiao || null,
-    outras_dimensoes: { celular: !!demo.celular },
+    outras_dimensoes: Object.assign({ celular: !!demo.celular }, _cotaLiberadaValida(demo) ? { cota_liberada_em: window._cotaLiberadaEm } : {}),
     respostas: _respostasVarCod,
     dh: new Date(agora).toISOString()
   };
