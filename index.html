@@ -3929,6 +3929,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         🔔
         <span id="sino-badge" style="display:none;position:absolute;top:-6px;right:-6px;background:#FF4D00;color:#fff;border-radius:50%;min-width:18px;height:18px;font-size:10px;font-weight:800;line-height:18px;text-align:center;padding:0 4px">0</span>
       </button>
+      <span class="relogio-call" title="Horário de Brasília" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:15px;letter-spacing:.5px;padding:4px 10px;border-radius:8px;border:1px solid #3a4560;color:#3ee8a0;background:#141a26;white-space:nowrap">--:--:--</span>
       <button class="btn btn-sm" id="adm-btn-recarregar" onclick="recarregarSistema()" title="Recarrega o sistema com a versão mais recente (programa, perguntas e cotas)">🔄 Recarregar</button>
       <button class="btn btn-sm" onclick="logout()">Sair</button>
     </div>
@@ -3982,6 +3983,7 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
         <span id="chat-badge" style="display:none;position:absolute;top:-4px;right:-4px;background:#FF4D00;color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;font-weight:800;line-height:16px;text-align:center">!</span>
       </button>
       <button class="btn btn-sm" id="op-btn-pausa" onclick="if(!_opBloqueioLigacao('pausar'))abreM('m-pausa')" style="color:#f0b840;border-color:#f0b840">⏸ Pausa</button>
+      <span class="relogio-call" title="Horário de Brasília" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:15px;letter-spacing:.5px;padding:4px 10px;border-radius:8px;border:1px solid #3a4560;color:#3ee8a0;background:#141a26;white-space:nowrap">--:--:--</span>
       <button class="btn btn-sm" id="op-btn-recarregar" onclick="recarregarSistema()" style="color:#2dc98e;border-color:#2dc98e">🔄 Recarregar</button>
       <button class="btn btn-sm" id="op-btn-sair" onclick="logout()">Sair</button>
     </div>
@@ -4208,7 +4210,7 @@ let DB = {
   senhaAdmin: loadDB('senha_admin', 'admin123'),
 };
 window.DB = DB; // expõe no window pra ser acessível de outros scripts (sincronização Supabase)
-window.__CALLBUILD__ = 'cota-liberada-v42-2026-12-09'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
+window.__CALLBUILD__ = 'relogio-v43-2026-12-10'; // marcador de versao: confira no console com console.log(window.__CALLBUILD__)
 console.log('%c[CallData] build:', 'color:#E8A020;font-weight:bold', window.__CALLBUILD__);
 
 // LIMPEZA AGRESSIVA: remove operadores do localStorage assim que o sistema carrega.
@@ -21293,6 +21295,17 @@ function recarregarSistema() {
   location.replace(url);
 }
 window.recarregarSistema = recarregarSistema;
+
+// v43: relógio digital (horário de Brasília) no topo do admin e do agente
+(function () {
+  let fmt;
+  try { fmt = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch (_) { fmt = null; }
+  function tic() {
+    const t = fmt ? fmt.format(new Date()) : new Date().toLocaleTimeString('pt-BR');
+    document.querySelectorAll('.relogio-call').forEach(el => { if (el.textContent !== t) el.textContent = t; });
+  }
+  tic(); setInterval(tic, 1000);
+})();
 
 function _opBloqueioLigacao(acao) {
   const t = window._telAtual;
